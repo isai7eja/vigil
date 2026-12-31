@@ -10,6 +10,8 @@ publishers:
 artifacts:
   root: artifacts
   profiles_root: artifacts/_profiles
+slack:
+  post_investigations: true   # real posts only when SLACK_BOT_TOKEN is set (dev/with-local-secrets.sh)
 harness:
   mcp_config: config/agent-mcp.json   # the laptop runs the tool server through uv, not the image's binary
 investigations:

@@ -369,6 +369,12 @@ class SlackCfg(Strict):
     """Inbound Slack (thread replies and reactions). Outbound posting is configured under `publishers`."""
 
     signing_secret_env: str = "SLACK_SIGNING_SECRET"  # unset → /slack/events answers 503 (fail closed)
+    # Outbound: investigations are posted with chat.postMessage only when this is on and the token env is set
+    post_investigations: bool = False
+    bot_token_env: str = "SLACK_BOT_TOKEN"
+    channel_env: str = "SLACK_CHANNEL"  # if set, every investigation goes to this channel (a test channel)
+    api_url: str = "https://slack.com/api"
+    timeout_s: float = Field(default=10, gt=0)
     max_event_age_s: int = Field(
         default=300, gt=0
     )  # Slack's replay window: older signed requests are refused

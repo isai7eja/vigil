@@ -26,6 +26,7 @@ from deploy_impact.detector.flags import Flag
 from deploy_impact.harness.brief import build_brief, prompt_version
 from deploy_impact.harness.runner import AgentRunner, RunResult
 from deploy_impact.scope import Scope
+from deploy_impact.slack.poster import SlackPostError, channel_override, post, poster_enabled
 from deploy_impact.slack.threads import feedback_of, record_message
 from deploy_impact.store.db import Job, Store
 from deploy_impact.tools.evidence import load_evidence
@@ -317,9 +318,22 @@ def file_publisher(
         )
         thread = dict((job.spec or {}).get("slack") or {})
         channel = thread.get("channel", channel)
+        channel = channel_override(cfg) or channel
         msg = render(job, v, run, charts, channel, thread_ts=thread.get("thread_ts"))
         if store is not None:
-            msg["ts"] = f"{now().timestamp():.6f}"
+            if poster_enabled(cfg):  # a real post: Slack's channel id and ts are what replies refer to
+                try:
+                    channel, msg["ts"] = post(cfg, msg)
+                except (
+                    SlackPostError
+                ) as e:  # keep the rendered message as an artifact, then report the failure
+                    artifacts.write_json(
+                        scope, "investigations", job.id, "slack_message.json", msg | {"error": str(e)}
+                    )
+                    raise
+                msg["channel"], msg["posted"] = channel, True
+            else:
+                msg["ts"] = f"{now().timestamp():.6f}"
             # reactions on this message → this job; replies in its thread continue from this job
             record_message(store, job, channel, msg["ts"], thread.get("thread_ts"),
                            answered=job.state in ANSWERED_STATES)  # fmt: skip

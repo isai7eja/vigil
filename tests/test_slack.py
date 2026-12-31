@@ -14,7 +14,7 @@ from deploy_impact.harness.investigate import Endpoints, Investigator, enqueue, 
 from deploy_impact.intake.api import make_app
 from deploy_impact.scheduler.engine import Engine
 from deploy_impact.slack.signature import sign
-from deploy_impact.slack.threads import feedback_of, find_thread, prune
+from deploy_impact.slack.threads import feedback_of, find_message, find_thread, prune
 from deploy_impact.tools.findings import brief_backing
 from deploy_impact.tools.selfcheck import SelfCheckResult
 
@@ -347,3 +347,53 @@ def test_alert_labels_image_tags_and_pod_hashes_are_not_evidence():
     numbers, _ = brief_backing(brief)
     assert not {5866.0, 82.0, 4321.0, 7997.0} & set(numbers)
     assert {98.9, 256.0, 7.0} <= set(numbers)
+
+
+def test_real_posting_uses_slacks_ts_and_is_off_by_default(world, cfg, monkeypatch):
+    import httpx
+
+    calls = []
+
+    class Resp:
+        def raise_for_status(self):
+            return None
+
+        def json(self):
+            return {"ok": True, "channel": "C0TEST", "ts": "1700000000.000100"}
+
+    monkeypatch.setattr(httpx, "post", lambda url, **kw: (calls.append((url, kw["json"])), Resp())[1])
+    _reply(world, "Ev1", "still?")
+    world["inv"].run_once("w")
+    assert calls == []  # post_investigations is off by default, even with a token
+    cfg.slack.post_investigations = True
+    monkeypatch.setenv("SLACK_BOT_TOKEN", "xoxb-test")
+    monkeypatch.setenv("SLACK_CHANNEL", "C0TEST")
+    _reply(world, "Ev2", "and now?")
+    done = world["inv"].run_once("w")
+    ((url, body),) = calls
+    assert (
+        url.endswith("/chat.postMessage") and body["channel"] == "C0TEST" and body["thread_ts"] == world["ts"]
+    )
+    msg = json.loads(world["artifacts"].read_bytes(_ref(world["artifacts"], done.id, "slack_message.json")))
+    assert msg["ts"] == "1700000000.000100" and msg["posted"]
+    assert find_message(world["store"], "C0TEST", "1700000000.000100").job_id == done.id  # reactions map back
+
+
+def test_a_refused_post_keeps_the_job_and_the_rendered_message(world, cfg, monkeypatch):
+    import httpx
+
+    class Resp:
+        def raise_for_status(self):
+            return None
+
+        def json(self):
+            return {"ok": False, "error": "not_in_channel"}
+
+    monkeypatch.setattr(httpx, "post", lambda url, **kw: Resp())
+    cfg.slack.post_investigations = True
+    monkeypatch.setenv("SLACK_BOT_TOKEN", "xoxb-test")
+    _reply(world, "Ev1", "still?")
+    done = world["inv"].run_once("w")
+    assert done.state == "published" and "not_in_channel" in done.error
+    msg = json.loads(world["artifacts"].read_bytes(_ref(world["artifacts"], done.id, "slack_message.json")))
+    assert "not_in_channel" in msg["error"]

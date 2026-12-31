@@ -59,7 +59,7 @@ plan.md                 the plan this was built from (Rev 3.1)
 
 ```bash
 uv sync
-uv run pytest -q && uv run mypy && uv run ruff check .        # 312 tests, strict typing, lint
+uv run pytest -q && uv run mypy && uv run ruff check .        # 314 tests, strict typing, lint
 
 # Local cluster (kind + kube-prometheus-stack + Argo CD), all commands use ./dev/kubeconfig-kind
 export KUBECONFIG=$PWD/dev/kubeconfig-kind

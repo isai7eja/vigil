@@ -40,9 +40,17 @@ Status: accepted (implemented, no real Slack workspace touched): **please review
 - `dev/slack-secret.sh` creates a random signing secret in the cluster (never in git);
   `dev/slack-sim.py` sends signed replies and reactions to the api, exactly as Slack would.
 
+## Real posting (built, tested against the throwaway workspace)
+- `slack.post_investigations` (off by default) + `SLACK_BOT_TOKEN`: investigations are posted with
+  `chat.postMessage`; the channel id and `ts` Slack returns are recorded, so replies and reactions map back.
+  `SLACK_CHANNEL` pins every post to a test channel. A refused post keeps the job state, stores the error
+  on the job and the rendered message (with the error) as an artifact.
+- `dev/with-local-secrets.sh <cmd>` runs a command with `local-secrets.yaml` (git/docker-ignored) as env.
+- Live: investigation `71c327ad` was posted to the test channel and its thread recorded.
+
 ## Not done (needs a real Slack app)
-- The real poster (`chat.postMessage` with a bot token) is not wired; it must call the same
-  `record_message` with the returned `ts`.
+- Inbound from the real workspace needs Socket Mode (an `xapp-` token) and a small bridge that signs each
+  event with the signing secret and posts it to `/slack/events`; not built until that token exists.
 - Slack app manifest (event subscriptions `message.channels`, `reaction_added`, `reaction_removed`).
 
 ## Alternatives rejected

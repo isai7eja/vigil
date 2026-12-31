@@ -13,7 +13,7 @@ Every commit passed all four before it was made:
 |---|---|---|
 | Lint + format | `uv run ruff check . && uv run ruff format --check .` | clean |
 | Types | `uv run mypy` (strict) | `Success: no issues found in 67 source files` |
-| Tests | `uv run pytest -q` | **312 passed** (about 15 s) |
+| Tests | `uv run pytest -q` | **314 passed** (about 15 s) |
 | Rules | `dev/ci/check-rules.sh` (promtool in Docker) | `SUCCESS: 25 rules found` |
 
 The tests check behaviour, using recorded fixtures and fakes. None of them call an LLM.
@@ -27,7 +27,7 @@ The tests check behaviour, using recorded fixtures and fakes. None of them call 
 | `tests/test_inspector.py` | 14 | Node inspector commands over a fake host root. Pod spec read-only mounts. Agent ClusterRole is read-only. Self-check catches write verbs, secrets, exec, wildcard subresources and incomplete reviews. `node_inspect` only on the app's nodes and only for the app's pod cgroups. Bounded log tail. |
 | `tests/test_engine.py` | 12 | Deploy review job states, leases, crash and restart, concurrent claims. |
 | `tests/test_scan_dispatch.py` | 11 | Seasonal scan and streaks; dedupe, cooldown and hourly cap; `/alerts`. |
-| `tests/test_slack.py` | 30 | Two-way Slack through the real api: signature refused when wrong, replayed, future, missing, tampered, non-ASCII; 400 for non-objects; 413 for big or chunked bodies; 503 without a secret. A reply → one follow-up answered in the thread with previous findings; Slack retry = duplicate; bots, edits, top-level, unknown threads, other clusters ignored; ≤ 3 per thread; a number only in the question is dropped by the validator; a failed enqueue is retried, a duplicate gives its slot back, a timeline failure after the insert keeps the follow-up; a failed follow-up does not become the thread's latest answer. Reactions: one vote per user, skin tones, remove-without-add, spam cannot grow the timeline, counts reach the next brief. Pruning and config bounds. |
+| `tests/test_slack.py` | 32 | Two-way Slack through the real api: signature refused when wrong, replayed, future, missing, tampered, non-ASCII; 400 for non-objects; 413 for big or chunked bodies; 503 without a secret. A reply → one follow-up answered in the thread with previous findings; Slack retry = duplicate; bots, edits, top-level, unknown threads, other clusters ignored; ≤ 3 per thread; a number only in the question is dropped by the validator; a failed enqueue is retried, a duplicate gives its slot back, a timeline failure after the insert keeps the follow-up; a failed follow-up does not become the thread's latest answer. Reactions: one vote per user, skin tones, remove-without-add, spam cannot grow the timeline, counts reach the next brief. Pruning and config bounds. |
 | `tests/test_offboarding.py` | 8 | Namespace globs everywhere and validated; collector follows config reloads; only HTTP 404 means "deleted" (an API outage is retried); alerts for excluded apps/namespaces start nothing; a review of a deleted Deployment gives up; housekeeping prunes what deleted apps leave behind. |
 | `tests/test_agent_identity.py` | 6 | In-cluster agent identity: manifest (SA, projected token, no automount, read-only fs, NetworkPolicy), `--selfcheck`, idle without a runtime, no identity → exit 2, kubectl missing → clear error. |
 | `tests/test_triggers.py` | 9 | Trigger funnel: severity, memory forecast, opt-in team alerts, info → digest, daily digest report, deduped and resolved alerts on the timeline (cluster-scoped), critical claimed first, rollout hold. |
