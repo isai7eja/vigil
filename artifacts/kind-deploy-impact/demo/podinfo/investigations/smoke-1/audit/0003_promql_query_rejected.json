@@ -1,0 +1,13 @@
+{
+ "at": "2026-12-31T19:07:10.836443+00:00",
+ "kind": "promql_query_rejected",
+ "params": {
+  "cluster_wide": false,
+  "end": null,
+  "query": "container_memory_working_set_bytes{namespace=\"kube-system\"}",
+  "start": null,
+  "step": null
+ },
+ "reason": "selector container_memory_working_set_bytes must use namespace=\"demo\" exactly (found [('=', 'kube-system')])",
+ "run_id": "run-smoke"
+}

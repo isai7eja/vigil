@@ -1,0 +1,25 @@
+{
+ "created_at": "2026-12-31T19:07:11.298233Z",
+ "id": "ev_0129c5990306",
+ "kind": "kubectl",
+ "links": [],
+ "numbers": [
+  0.0,
+  1.0,
+  1.0,
+  0.0,
+  1.0,
+  1.0,
+  0.0
+ ],
+ "params": {
+  "command": "get pods -o wide"
+ },
+ "result_ref": "kind-deploy-impact/demo/podinfo/investigations/smoke-1/evidence/ev_0129c5990306.result.json",
+ "run_id": "run-smoke",
+ "scope": {
+  "app": "podinfo",
+  "cluster": "kind-deploy-impact",
+  "namespace": "demo"
+ }
+}

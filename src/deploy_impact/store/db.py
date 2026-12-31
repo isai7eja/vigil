@@ -40,6 +40,9 @@ DEPLOY_ACTIVE = ("waiting_for_rollout", "observing")
 DEPLOY_FINAL = ("completed", "superseded", "rolled_back", "insufficient_data")
 REPORT_ACTIVE = ("scheduled", "running")
 ACTIVE_STATES = DEPLOY_ACTIVE + REPORT_ACTIVE
+# Investigations have their own queue (claim_investigation): only a worker with an agent runner takes them.
+INVESTIGATION_ACTIVE = ("queued", "running")
+INVESTIGATION_FINAL = ("published", "no_findings", "rejected", "failed", "budget_exceeded")
 KV_INSERT_RETRIES = 1  # a lost first-insert race is retried once against the winner's row
 LEASE = timedelta(minutes=5)
 
@@ -285,6 +288,61 @@ class Store:
             s.flush()
             s.refresh(j)
             return j
+
+    def claim_investigation(self, owner: str, lease: timedelta, now: datetime | None = None) -> Job | None:
+        """Claim the oldest queued investigation, or a running one whose lease expired (crashed runner)."""
+        now = now or utcnow()
+        with self.Session() as s, s.begin():
+            q = (
+                select(Job)
+                .where(Job.type == "investigation", Job.state.in_(INVESTIGATION_ACTIVE))
+                .where(or_(Job.lease_until.is_(None), Job.lease_until < now))
+                .order_by(Job.created_at)
+                .limit(1)
+            )
+            if self.is_pg:
+                q = q.with_for_update(skip_locked=True)
+            j = s.scalars(q).first()
+            if j is None:
+                return None
+            if not self.is_pg:
+                res = cast(
+                    "CursorResult[Any]",
+                    s.execute(
+                        update(Job)
+                        .where(Job.id == j.id, or_(Job.lease_until.is_(None), Job.lease_until < now))
+                        .values(lease_owner=owner, lease_until=now + lease, state="running")
+                    ),
+                )
+                if res.rowcount != 1:
+                    return None
+            else:
+                j.lease_owner, j.lease_until, j.state = owner, now + lease, "running"
+            s.flush()
+            s.refresh(j)
+            return j
+
+    def running_investigations(self, scope: Scope, now: datetime | None = None) -> int:
+        """Investigations in `scope` (normally the cluster) held by a live lease: the concurrency budget."""
+        now = now or utcnow()
+        with self.Session() as s:
+            q = select(Job).where(Job.type == "investigation", Job.state == "running", Job.lease_until >= now)
+            return len(list(s.scalars(_job_scope(q, scope))))
+
+    def investigation_cost_since(self, scope: Scope, since: datetime) -> float:
+        """Sum of reported costs (USD) of investigation runs in `scope` that started at or after `since`.
+
+        Runs carry their own start time (`at`); jobs are pre-filtered to those created up to a day earlier,
+        since a job's runs never start more than its timeout × attempts after it was queued.
+        """
+        with self.Session() as s:
+            q = select(Job).where(Job.type == "investigation", Job.created_at >= since - timedelta(days=1))
+            return sum(
+                float(r.get("cost_usd") or 0.0)
+                for j in s.scalars(_job_scope(q, scope))
+                for r in j.results or []
+                if r.get("at") and datetime.fromisoformat(str(r["at"])) >= since
+            )
 
     def save(self, job: Job, release: bool = True, **changes: Any) -> Job:
         """Persist changes made by the lease owner; optionally release the lease."""

@@ -1,0 +1,15 @@
+{
+  "mcpServers": {
+    "deploy_impact": {
+      "type": "stdio",
+      "command": "${UV}",
+      "args": ["run", "--quiet", "--project", "${PROJECT}", "deploy-impact", "--config", "${CONFIG}",
+               "tools", "--run", "${RUN_FILE}"],
+      "env": {
+        "KUBECONFIG": "${AGENT_KUBECONFIG}",
+        "NO_PROXY": "*",
+        "LOG_LEVEL": "WARNING"
+      }
+    }
+  }
+}

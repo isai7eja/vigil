@@ -1,0 +1,4 @@
+{
+ "exit_code": 0,
+ "output": "NAME                       READY   STATUS    RESTARTS   AGE   IP            NODE                   NOMINATED NODE   READINESS GATES\npodinfo-649d99444d-n4np5   1/1     Running   0          65m   10.244.1.49   deploy-impact-worker   <none>           <none>\npodinfo-649d99444d-qn6dl   1/1     Running   0          65m   10.244.1.50   deploy-impact-worker   <none>           <none>\n"
+}

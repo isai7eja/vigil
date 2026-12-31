@@ -1,0 +1,14 @@
+{
+ "commits": [
+  {
+   "author": "Demo Dev",
+   "sha": "cb7b15ad2e5eac29a6a04abb522dfa9e403354bb",
+   "title": "release 2.0.0: DEMO-3 add response cache (introduces leak)"
+  }
+ ],
+ "files": [
+  "Dockerfile"
+ ],
+ "pr_numbers": [],
+ "url": "https://github.com/isai7eja/vigil/compare/dec4b7d...cb7b15a"
+}

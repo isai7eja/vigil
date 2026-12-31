@@ -1,0 +1,36 @@
+{
+ "created_at": "2026-12-31T19:07:10.825953Z",
+ "id": "ev_80de0449d0ce",
+ "kind": "environment_profile",
+ "links": [
+  "http://localhost:19090"
+ ],
+ "numbers": [
+  2026.0,
+  12.0,
+  6.0,
+  28.584049,
+  0.0,
+  0.0,
+  1296000.0,
+  30.0,
+  30.0,
+  30.0,
+  30.0,
+  30.0,
+  30.0,
+  30.0,
+  30.0,
+  10.0,
+  30.0,
+  19090.0
+ ],
+ "params": {},
+ "result_ref": "kind-deploy-impact/demo/podinfo/investigations/smoke-1/evidence/ev_80de0449d0ce.result.json",
+ "run_id": "run-smoke",
+ "scope": {
+  "app": "podinfo",
+  "cluster": "kind-deploy-impact",
+  "namespace": "demo"
+ }
+}

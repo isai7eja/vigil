@@ -8,6 +8,7 @@ import signal
 import socket
 import threading
 import time
+from collections.abc import Callable
 from datetime import UTC, datetime, timedelta
 from types import FrameType
 
@@ -50,11 +51,26 @@ def build(config_path: str) -> tuple[ConfigHolder, Engine]:
         holder, store, prom, K8sClusterView(), artifacts=FilesystemArtifactStore(_artifacts_root(cfg))
     )
     engine.flags = FlagDispatcher(
-        lambda: engine.cfg, store, engine.artifacts, app_allows=_investigations_allowed
+        lambda: engine.cfg,
+        store,
+        engine.artifacts,
+        on_accept=_enqueue_investigation(store),
+        app_allows=_investigations_allowed,
     )
     engine.events, why = select_event_source(cfg, store, datetime.now(UTC))
     log.info("Kubernetes events from %s (%s)", engine.events.name, why)
     return holder, engine
+
+
+def _enqueue_investigation(store: Store) -> Callable[[Flag, str | None], None]:
+    """Accepted flag → queued investigation job (Phase 8.6); a worker with an agent runner picks it up."""
+    from deploy_impact.harness.investigate import enqueue
+
+    def on_accept(flag: Flag, ref: str | None) -> None:
+        job = enqueue(store, flag, ref, datetime.now(UTC))
+        log.info("flag %s queued as investigation %s", flag.fingerprint, job.id if job else "(duplicate)")
+
+    return on_accept
 
 
 def _investigations_allowed(flag: Flag) -> bool:
@@ -72,7 +88,11 @@ def make_dispatcher(engine: Engine) -> FlagDispatcher:
     if isinstance(engine.flags, FlagDispatcher):
         return engine.flags
     return FlagDispatcher(
-        lambda: engine.cfg, engine.store, engine.artifacts, app_allows=_investigations_allowed
+        lambda: engine.cfg,
+        engine.store,
+        engine.artifacts,
+        on_accept=_enqueue_investigation(engine.store),
+        app_allows=_investigations_allowed,
     )
 
 

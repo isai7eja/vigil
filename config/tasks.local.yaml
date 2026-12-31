@@ -1,0 +1,17 @@
+# Laptop-side investigator (ClaudeCliRunner) against the kind cluster: shared Postgres and Prometheus through
+# port-forwards, local artifacts and profiles, the READ-ONLY agent kubeconfig (dev/agent-kubeconfig.sh) and
+# node inspectors through port-forwards (dev/investigator-forwards.sh). Never used in a shared deployment.
+# Always run with KUBECONFIG=./dev/kubeconfig-kind so nothing falls back to ~/.kube.
+base: tasks.kind.yaml
+metrics:
+  url: http://localhost:19090
+publishers:
+  file: { dir: artifacts/_published }
+artifacts:
+  root: artifacts
+  profiles_root: artifacts/_profiles
+investigations:
+  agent_kubeconfig: dev/kubeconfig-agent
+  node_inspector_urls:
+    deploy-impact-worker: http://localhost:19102
+    deploy-impact-control-plane: http://localhost:19103

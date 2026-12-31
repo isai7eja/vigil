@@ -1,0 +1,55 @@
+{
+ "created_at": "2026-12-31T19:07:11.595214Z",
+ "id": "ev_a9af7141cb0b",
+ "kind": "kubectl",
+ "links": [
+  "http://:9898/healthz",
+  "http://:9898/readyz"
+ ],
+ "numbers": [
+  0.0,
+  31.0,
+  2026.0,
+  22.0,
+  10.0,
+  3.0,
+  530.0,
+  6.0,
+  2.0,
+  2.0,
+  2.0,
+  2.0,
+  0.0,
+  0.0,
+  25.0,
+  25.0,
+  9898.0,
+  9797.0,
+  0.0,
+  0.0,
+  9898.0,
+  1.0,
+  3.0,
+  9898.0,
+  1.0,
+  3.0,
+  0.0,
+  0.0,
+  0.0,
+  0.0,
+  0.0,
+  0.0,
+  2.0,
+  2.0
+ ],
+ "params": {
+  "command": "describe deploy/podinfo"
+ },
+ "result_ref": "kind-deploy-impact/demo/podinfo/investigations/smoke-1/evidence/ev_a9af7141cb0b.result.json",
+ "run_id": "run-smoke",
+ "scope": {
+  "app": "podinfo",
+  "cluster": "kind-deploy-impact",
+  "namespace": "demo"
+ }
+}

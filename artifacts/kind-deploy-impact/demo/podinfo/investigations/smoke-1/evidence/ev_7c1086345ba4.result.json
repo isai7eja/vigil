@@ -1,0 +1,92 @@
+{
+ "note": "",
+ "replicasets": [
+  {
+   "created": "2026-12-31T16:40:03+00:00",
+   "images": [
+    "demo/podinfo:v1.0.0-ad89eda"
+   ],
+   "ready_replicas": 0,
+   "replicas": 0,
+   "replicaset": "podinfo-6f987c9d46",
+   "revision": 1
+  },
+  {
+   "created": "2026-12-31T16:51:14+00:00",
+   "images": [
+    "demo/podinfo:v1.0.1-dec4b7d"
+   ],
+   "ready_replicas": 0,
+   "replicas": 0,
+   "replicaset": "podinfo-847bc6b8db",
+   "revision": 4
+  },
+  {
+   "created": "2026-12-31T16:59:53+00:00",
+   "images": [
+    "demo/podinfo:v2.0.0-cb7b15a"
+   ],
+   "ready_replicas": 0,
+   "replicas": 0,
+   "replicaset": "podinfo-5676f4b56d",
+   "revision": 5
+  },
+  {
+   "created": "2026-12-31T18:01:25+00:00",
+   "images": [
+    "demo/podinfo:v3.1.0-d806bf4"
+   ],
+   "ready_replicas": 2,
+   "replicas": 2,
+   "replicaset": "podinfo-649d99444d",
+   "revision": 6
+  }
+ ],
+ "versions": [
+  {
+   "image": "demo/podinfo:v1.0.1-dec4b7d",
+   "review_job": null,
+   "since": null,
+   "state": null,
+   "superseded_early": false,
+   "until": "2026-12-31T16:59:53+00:00",
+   "verdict": null
+  },
+  {
+   "image": "demo/podinfo:v2.0.0-cb7b15a",
+   "review_job": "04a6f56d-05fc-49fa-9727-0e5e40ecb12d",
+   "since": "2026-12-31T16:59:56+00:00",
+   "state": "rolled_back",
+   "superseded_early": false,
+   "until": "2026-12-31T16:51:14+00:00",
+   "verdict": null
+  },
+  {
+   "image": "demo/podinfo:v1.0.1-dec4b7d",
+   "review_job": "6eb1c2e9-9fcd-4a4c-a0d8-d4b959357a55",
+   "since": "2026-12-31T17:06:58+00:00",
+   "state": "rolled_back",
+   "superseded_early": false,
+   "until": "2026-12-31T16:59:53+00:00",
+   "verdict": null
+  },
+  {
+   "image": "demo/podinfo:v2.0.0-cb7b15a",
+   "review_job": "aecd2f92-f855-4ec9-bd1e-42a02e1e2962",
+   "since": "2026-12-31T17:12:00+00:00",
+   "state": "superseded",
+   "superseded_early": false,
+   "until": "2026-12-31T18:01:25+00:00",
+   "verdict": "regression"
+  },
+  {
+   "image": "demo/podinfo:v3.1.0-d806bf4",
+   "review_job": "6407c0de-fefe-4405-9b5c-7a2777b76e2b",
+   "since": "2026-12-31T18:01:28+00:00",
+   "state": "observing",
+   "superseded_early": false,
+   "until": null,
+   "verdict": "regression"
+  }
+ ]
+}

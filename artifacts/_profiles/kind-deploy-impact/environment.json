@@ -1,0 +1,76 @@
+{
+ "cluster": "kind-deploy-impact",
+ "events": {
+  "kfuse_url": null,
+  "source": "collector"
+ },
+ "exporters": [
+  "apiserver",
+  "coredns",
+  "demo/podinfo",
+  "ingress-nginx-controller-metrics",
+  "kps-kube-prometheus-stack-alertmanager",
+  "kps-kube-prometheus-stack-operator",
+  "kps-kube-prometheus-stack-prometheus",
+  "kube-state-metrics",
+  "kubelet",
+  "node-exporter"
+ ],
+ "generated_at": "2026-12-31T19:06:28.584049+00:00",
+ "metrics_series": "recorded",
+ "missing_metrics": [
+  "kubelet_volume_stats_capacity_bytes",
+  "kubelet_volume_stats_used_bytes"
+ ],
+ "prometheus": {
+  "retention_s": 1296000,
+  "scrape_interval_s_by_job": {
+   "apiserver": 30.0,
+   "coredns": 30.0,
+   "demo/podinfo": 30.0,
+   "ingress-nginx-controller-metrics": 30.0,
+   "kps-kube-prometheus-stack-alertmanager": 30.0,
+   "kps-kube-prometheus-stack-operator": 30.0,
+   "kps-kube-prometheus-stack-prometheus": 30.0,
+   "kube-state-metrics": 30.0,
+   "kubelet": 10.0,
+   "node-exporter": 30.0
+  },
+  "url": "http://localhost:19090"
+ },
+ "recorded_series": [
+  "deploy_impact:container_cpu:rate5m",
+  "deploy_impact:container_cpu_cfs_periods:rate5m",
+  "deploy_impact:container_cpu_cfs_throttled_periods:rate5m",
+  "deploy_impact:container_memory_working_set:bytes",
+  "deploy_impact:container_throttling:ratio5m",
+  "deploy_impact:deployment_cpu:sum",
+  "deploy_impact:deployment_cpu_per_request:ratio",
+  "deploy_impact:deployment_error_ratio:5m",
+  "deploy_impact:deployment_errors:rate5m",
+  "deploy_impact:deployment_latency_p95:5m",
+  "deploy_impact:deployment_memory:sum",
+  "deploy_impact:deployment_memory_per_request:ratio",
+  "deploy_impact:deployment_pods:count",
+  "deploy_impact:deployment_requests:rate5m",
+  "deploy_impact:deployment_resource_limits:sum",
+  "deploy_impact:deployment_resource_requests:sum",
+  "deploy_impact:pod_container_image:info",
+  "deploy_impact:pod_deployment:info"
+ ],
+ "recording_rules_loaded": true,
+ "section4_metrics_present": {
+  "container_cpu_cfs_periods_total": true,
+  "container_cpu_cfs_throttled_periods_total": true,
+  "container_cpu_usage_seconds_total": true,
+  "container_memory_working_set_bytes": true,
+  "kube_pod_container_info": true,
+  "kube_pod_container_resource_limits": true,
+  "kube_pod_container_resource_requests": true,
+  "kube_pod_owner": true,
+  "kube_replicaset_owner": true,
+  "kubelet_volume_stats_capacity_bytes": false,
+  "kubelet_volume_stats_used_bytes": false,
+  "nginx_ingress_controller_requests": true
+ }
+}

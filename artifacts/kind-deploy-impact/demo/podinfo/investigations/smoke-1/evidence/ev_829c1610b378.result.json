@@ -1,0 +1,36 @@
+[
+ {
+  "containers": [
+   {
+    "image": "docker.io/demo/podinfo:v3.1.0-d806bf4",
+    "last_termination_at": null,
+    "last_termination_reason": null,
+    "name": "podinfo",
+    "ready": true,
+    "restarts": 0
+   }
+  ],
+  "node": "deploy-impact-worker",
+  "phase": "Running",
+  "pod": "podinfo-649d99444d-n4np5",
+  "replicaset": "podinfo-649d99444d",
+  "started": "2026-12-31T18:01:25+00:00"
+ },
+ {
+  "containers": [
+   {
+    "image": "docker.io/demo/podinfo:v3.1.0-d806bf4",
+    "last_termination_at": null,
+    "last_termination_reason": null,
+    "name": "podinfo",
+    "ready": true,
+    "restarts": 0
+   }
+  ],
+  "node": "deploy-impact-worker",
+  "phase": "Running",
+  "pod": "podinfo-649d99444d-qn6dl",
+  "replicaset": "podinfo-649d99444d",
+  "started": "2026-12-31T18:01:27+00:00"
+ }
+]

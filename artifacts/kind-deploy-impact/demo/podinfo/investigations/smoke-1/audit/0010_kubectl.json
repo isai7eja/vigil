@@ -1,0 +1,15 @@
+{
+ "argv": [
+  "kubectl",
+  "describe",
+  "deploy/podinfo",
+  "--namespace=demo"
+ ],
+ "at": "2026-12-31T19:07:11.593686+00:00",
+ "duration_s": 0.294,
+ "exit_code": 0,
+ "identity": "deploy-impact-agent",
+ "kind": "kubectl",
+ "run_id": "run-smoke",
+ "truncated": false
+}

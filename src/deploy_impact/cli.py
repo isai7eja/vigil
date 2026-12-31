@@ -267,6 +267,59 @@ def cmd_tools(args: argparse.Namespace) -> int:
     return 0
 
 
+def cmd_investigate(args: argparse.Namespace) -> int:
+    """Laptop-side investigation worker (ClaudeCliRunner): claims queued investigations from the shared DB."""
+    import socket
+    import time
+
+    from kubernetes import config as kconfig
+
+    from deploy_impact.artifacts.store import FilesystemArtifactStore
+    from deploy_impact.harness.investigate import Endpoints, Investigator, file_publisher
+    from deploy_impact.harness.runner import make_runner
+    from deploy_impact.store.db import Store
+    from deploy_impact.tools.selfcheck import run_selfcheck
+
+    cfg = load_config(args.config)
+    kc = cfg.investigations.agent_kubeconfig
+    if not kc:
+        print("investigations.agent_kubeconfig is required for the local investigator", file=sys.stderr)
+        return 2
+    db = os.environ.get("DATABASE_URL")
+    if not db:
+        print("DATABASE_URL is required (port-forwarded Postgres)", file=sys.stderr)
+        return 2
+    artifacts = FilesystemArtifactStore(cfg.artifacts.root)
+    prof = Path(cfg.artifacts.profiles_root) / cfg.cluster  # the self-check covers every profiled namespace
+    profiled = (
+        {p.name for p in prof.iterdir() if p.is_dir() and not p.name.startswith("_")}
+        if prof.is_dir()
+        else set()
+    )
+    namespaces = sorted(profiled | {"deploy-impact"})
+    inv = Investigator(
+        cfg,
+        Store(db),
+        artifacts,
+        make_runner(cfg, args.config),
+        Endpoints(db, args.prometheus or cfg.metrics.url, args.config),
+        selfcheck=lambda: run_selfcheck(
+            kconfig.new_client_from_config(config_file=kc),  # type: ignore[no-untyped-call]  # unannotated
+            namespaces,
+        ),
+        publish=file_publisher(cfg, artifacts),
+    )
+    owner = f"investigator@{socket.gethostname()}"
+    while True:
+        job = inv.run_once(owner)
+        if job is not None:
+            print(json.dumps({"job": job.id, "state": job.state, "error": job.error}))
+            continue
+        if args.once:
+            return 0
+        time.sleep(args.poll_s)
+
+
 def cmd_serve(args: argparse.Namespace) -> int:
     from deploy_impact import service
 
@@ -329,6 +382,12 @@ def main(argv: list[str] | None = None) -> int:
     sc.add_argument("--fixture")
     sc.add_argument("--record")
     sc.set_defaults(fn=cmd_scan)
+
+    iv = sub.add_parser("investigate", help="local investigation worker (claude CLI runner)")
+    iv.add_argument("--once", action="store_true", help="drain the queue and exit")
+    iv.add_argument("--poll-s", type=int, default=30)
+    iv.add_argument("--prometheus")
+    iv.set_defaults(fn=cmd_investigate)
 
     tl = sub.add_parser("tools", help="MCP tool server for one investigation run (stdio)")
     tl.add_argument("--run", required=True, help="run spec JSON written by the harness")

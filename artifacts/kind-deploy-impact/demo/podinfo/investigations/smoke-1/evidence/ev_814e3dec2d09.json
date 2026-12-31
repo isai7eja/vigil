@@ -1,0 +1,43 @@
+{
+ "created_at": "2026-12-31T19:07:11.628021Z",
+ "id": "ev_814e3dec2d09",
+ "kind": "node_inspect",
+ "links": [],
+ "numbers": [
+  4.37,
+  4.92,
+  6.83,
+  2103395271.0,
+  0.0,
+  0.0,
+  0.0,
+  0.0,
+  0.0,
+  0.01,
+  0.09,
+  19056121.0,
+  0.0,
+  0.0,
+  0.04,
+  16681265.0,
+  0.0,
+  0.05,
+  0.31,
+  82075981.0,
+  0.0,
+  0.02,
+  0.16,
+  65967772.0
+ ],
+ "params": {
+  "command": "pressure",
+  "node": "deploy-impact-worker"
+ },
+ "result_ref": "kind-deploy-impact/demo/podinfo/investigations/smoke-1/evidence/ev_814e3dec2d09.result.json",
+ "run_id": "run-smoke",
+ "scope": {
+  "app": "podinfo",
+  "cluster": "kind-deploy-impact",
+  "namespace": "demo"
+ }
+}

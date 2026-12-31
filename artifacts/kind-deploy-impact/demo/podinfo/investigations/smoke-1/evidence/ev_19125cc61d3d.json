@@ -1,0 +1,21 @@
+{
+ "created_at": "2026-12-31T19:07:12.365704Z",
+ "id": "ev_19125cc61d3d",
+ "kind": "git_compare",
+ "links": [
+  "https://github.com/isai7eja/vigil/compare/dec4b7d...cb7b15a"
+ ],
+ "numbers": [],
+ "params": {
+  "app": "podinfo",
+  "from_sha": "dec4b7d",
+  "to_sha": "cb7b15a"
+ },
+ "result_ref": "kind-deploy-impact/demo/podinfo/investigations/smoke-1/evidence/ev_19125cc61d3d.result.json",
+ "run_id": "run-smoke",
+ "scope": {
+  "app": "podinfo",
+  "cluster": "kind-deploy-impact",
+  "namespace": "demo"
+ }
+}

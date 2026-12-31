@@ -1,0 +1,292 @@
+[
+ {
+  "count": 1,
+  "deployment": "podinfo",
+  "first_seen": "2026-12-31T17:06:05+00:00",
+  "last_seen": "2026-12-31T17:06:05+00:00",
+  "message": "container podinfo OOMKilled (exit 137), restart #1",
+  "namespace": "demo",
+  "pod": "podinfo-5676f4b56d-sf54f",
+  "reason": "OOMKilled"
+ },
+ {
+  "count": 1,
+  "deployment": "podinfo",
+  "first_seen": "2026-12-31T17:06:05+00:00",
+  "last_seen": "2026-12-31T17:06:05+00:00",
+  "message": "Liveness probe failed: Get \"http://10.244.1.30:9898/healthz\": dial tcp 10.244.1.30:9898: connect: connection refused",
+  "namespace": "demo",
+  "pod": "podinfo-5676f4b56d-sf54f",
+  "reason": "Unhealthy"
+ },
+ {
+  "count": 1,
+  "deployment": "podinfo",
+  "first_seen": "2026-12-31T17:06:05+00:00",
+  "last_seen": "2026-12-31T17:06:05+00:00",
+  "message": "container podinfo OOMKilled (exit 137), restart #1",
+  "namespace": "demo",
+  "pod": "podinfo-5676f4b56d-lbnk2",
+  "reason": "OOMKilled"
+ },
+ {
+  "count": 2,
+  "deployment": "podinfo",
+  "first_seen": "2026-12-31T16:59:55+00:00",
+  "last_seen": "2026-12-31T17:06:06+00:00",
+  "message": "Readiness probe failed: Get \"http://10.244.1.30:9898/readyz\": dial tcp 10.244.1.30:9898: connect: connection refused",
+  "namespace": "demo",
+  "pod": "podinfo-5676f4b56d-sf54f",
+  "reason": "Unhealthy"
+ },
+ {
+  "count": 2,
+  "deployment": "podinfo",
+  "first_seen": "2026-12-31T16:59:54+00:00",
+  "last_seen": "2026-12-31T17:06:06+00:00",
+  "message": "Readiness probe failed: Get \"http://10.244.1.29:9898/readyz\": dial tcp 10.244.1.29:9898: connect: connection refused",
+  "namespace": "demo",
+  "pod": "podinfo-5676f4b56d-lbnk2",
+  "reason": "Unhealthy"
+ },
+ {
+  "count": 1,
+  "deployment": "podinfo",
+  "first_seen": "2026-12-31T17:06:55+00:00",
+  "last_seen": "2026-12-31T17:06:55+00:00",
+  "message": "Readiness probe failed: Get \"http://10.244.1.35:9898/readyz\": dial tcp 10.244.1.35:9898: connect: connection refused",
+  "namespace": "demo",
+  "pod": "podinfo-847bc6b8db-xt7qw",
+  "reason": "Unhealthy"
+ },
+ {
+  "count": 1,
+  "deployment": "podinfo",
+  "first_seen": "2026-12-31T17:06:57+00:00",
+  "last_seen": "2026-12-31T17:06:57+00:00",
+  "message": "Readiness probe failed: Get \"http://10.244.1.37:9898/readyz\": dial tcp 10.244.1.37:9898: connect: connection refused",
+  "namespace": "demo",
+  "pod": "podinfo-847bc6b8db-lzp8h",
+  "reason": "Unhealthy"
+ },
+ {
+  "count": 1,
+  "deployment": "podinfo",
+  "first_seen": "2026-12-31T17:06:58+00:00",
+  "last_seen": "2026-12-31T17:06:58+00:00",
+  "message": "Stopping container podinfo",
+  "namespace": "demo",
+  "pod": "podinfo-5676f4b56d-lbnk2",
+  "reason": "Killing"
+ },
+ {
+  "count": 1,
+  "deployment": "podinfo",
+  "first_seen": "2026-12-31T17:11:59+00:00",
+  "last_seen": "2026-12-31T17:11:59+00:00",
+  "message": "Stopping container podinfo",
+  "namespace": "demo",
+  "pod": "podinfo-847bc6b8db-lzp8h",
+  "reason": "Killing"
+ },
+ {
+  "count": 1,
+  "deployment": "podinfo",
+  "first_seen": "2026-12-31T17:12:00+00:00",
+  "last_seen": "2026-12-31T17:12:00+00:00",
+  "message": "Readiness probe failed: HTTP probe failed with statuscode: 503",
+  "namespace": "demo",
+  "pod": "podinfo-847bc6b8db-xt7qw",
+  "reason": "Unhealthy"
+ },
+ {
+  "count": 1,
+  "deployment": "podinfo",
+  "first_seen": "2026-12-31T17:12:00+00:00",
+  "last_seen": "2026-12-31T17:12:00+00:00",
+  "message": "Stopping container podinfo",
+  "namespace": "demo",
+  "pod": "podinfo-847bc6b8db-xt7qw",
+  "reason": "Killing"
+ },
+ {
+  "count": 1,
+  "deployment": "podinfo",
+  "first_seen": "2026-12-31T17:17:58+00:00",
+  "last_seen": "2026-12-31T17:23:59+00:00",
+  "message": "container podinfo OOMKilled (exit 137), restart #1",
+  "namespace": "demo",
+  "pod": "podinfo-5676f4b56d-q7zsw",
+  "reason": "OOMKilled"
+ },
+ {
+  "count": 1,
+  "deployment": "podinfo",
+  "first_seen": "2026-12-31T17:18:05+00:00",
+  "last_seen": "2026-12-31T17:24:05+00:00",
+  "message": "container podinfo OOMKilled (exit 137), restart #1",
+  "namespace": "demo",
+  "pod": "podinfo-5676f4b56d-6s7wd",
+  "reason": "OOMKilled"
+ },
+ {
+  "count": 1,
+  "deployment": "podinfo",
+  "first_seen": "2026-12-31T17:23:59+00:00",
+  "last_seen": "2026-12-31T17:30:16+00:00",
+  "message": "container podinfo OOMKilled (exit 137), restart #2",
+  "namespace": "demo",
+  "pod": "podinfo-5676f4b56d-q7zsw",
+  "reason": "OOMKilled"
+ },
+ {
+  "count": 1,
+  "deployment": "podinfo",
+  "first_seen": "2026-12-31T17:24:05+00:00",
+  "last_seen": "2026-12-31T17:30:23+00:00",
+  "message": "container podinfo OOMKilled (exit 137), restart #2",
+  "namespace": "demo",
+  "pod": "podinfo-5676f4b56d-6s7wd",
+  "reason": "OOMKilled"
+ },
+ {
+  "count": 1,
+  "deployment": "podinfo",
+  "first_seen": "2026-12-31T17:30:16+00:00",
+  "last_seen": "2026-12-31T17:36:44+00:00",
+  "message": "container podinfo OOMKilled (exit 137), restart #3",
+  "namespace": "demo",
+  "pod": "podinfo-5676f4b56d-q7zsw",
+  "reason": "OOMKilled"
+ },
+ {
+  "count": 1,
+  "deployment": "podinfo",
+  "first_seen": "2026-12-31T17:30:23+00:00",
+  "last_seen": "2026-12-31T17:36:54+00:00",
+  "message": "container podinfo OOMKilled (exit 137), restart #3",
+  "namespace": "demo",
+  "pod": "podinfo-5676f4b56d-6s7wd",
+  "reason": "OOMKilled"
+ },
+ {
+  "count": 1,
+  "deployment": "podinfo",
+  "first_seen": "2026-12-31T17:36:44+00:00",
+  "last_seen": "2026-12-31T17:43:32+00:00",
+  "message": "container podinfo OOMKilled (exit 137), restart #4",
+  "namespace": "demo",
+  "pod": "podinfo-5676f4b56d-q7zsw",
+  "reason": "OOMKilled"
+ },
+ {
+  "count": 1,
+  "deployment": "podinfo",
+  "first_seen": "2026-12-31T17:36:54+00:00",
+  "last_seen": "2026-12-31T17:43:38+00:00",
+  "message": "container podinfo OOMKilled (exit 137), restart #4",
+  "namespace": "demo",
+  "pod": "podinfo-5676f4b56d-6s7wd",
+  "reason": "OOMKilled"
+ },
+ {
+  "count": 1,
+  "deployment": "podinfo",
+  "first_seen": "2026-12-31T17:43:32+00:00",
+  "last_seen": "2026-12-31T17:50:55+00:00",
+  "message": "container podinfo OOMKilled (exit 137), restart #5",
+  "namespace": "demo",
+  "pod": "podinfo-5676f4b56d-q7zsw",
+  "reason": "OOMKilled"
+ },
+ {
+  "count": 1,
+  "deployment": "podinfo",
+  "first_seen": "2026-12-31T17:43:38+00:00",
+  "last_seen": "2026-12-31T17:51:02+00:00",
+  "message": "container podinfo OOMKilled (exit 137), restart #5",
+  "namespace": "demo",
+  "pod": "podinfo-5676f4b56d-6s7wd",
+  "reason": "OOMKilled"
+ },
+ {
+  "count": 7,
+  "deployment": "podinfo",
+  "first_seen": "2026-12-31T17:11:54+00:00",
+  "last_seen": "2026-12-31T17:53:36+00:00",
+  "message": "Readiness probe failed: Get \"http://10.244.1.40:9898/readyz\": dial tcp 10.244.1.40:9898: connect: connection refused",
+  "namespace": "demo",
+  "pod": "podinfo-5676f4b56d-q7zsw",
+  "reason": "Unhealthy"
+ },
+ {
+  "count": 9,
+  "deployment": "podinfo",
+  "first_seen": "2026-12-31T17:12:00+00:00",
+  "last_seen": "2026-12-31T17:53:45+00:00",
+  "message": "Readiness probe failed: Get \"http://10.244.1.41:9898/readyz\": dial tcp 10.244.1.41:9898: connect: connection refused",
+  "namespace": "demo",
+  "pod": "podinfo-5676f4b56d-6s7wd",
+  "reason": "Unhealthy"
+ },
+ {
+  "count": 1,
+  "deployment": "podinfo",
+  "first_seen": "2026-12-31T17:50:55+00:00",
+  "last_seen": "2026-12-31T17:59:37+00:00",
+  "message": "container podinfo OOMKilled (exit 137), restart #6",
+  "namespace": "demo",
+  "pod": "podinfo-5676f4b56d-q7zsw",
+  "reason": "OOMKilled"
+ },
+ {
+  "count": 1,
+  "deployment": "podinfo",
+  "first_seen": "2026-12-31T17:51:02+00:00",
+  "last_seen": "2026-12-31T17:59:47+00:00",
+  "message": "container podinfo OOMKilled (exit 137), restart #6",
+  "namespace": "demo",
+  "pod": "podinfo-5676f4b56d-6s7wd",
+  "reason": "OOMKilled"
+ },
+ {
+  "count": 21,
+  "deployment": "podinfo",
+  "first_seen": "2026-12-31T17:23:59+00:00",
+  "last_seen": "2026-12-31T18:00:45+00:00",
+  "message": "Back-off restarting failed container podinfo in pod podinfo-5676f4b56d-q7zsw_demo(95572916-75b6-4fdf-b291-a56a17501a5a)",
+  "namespace": "demo",
+  "pod": "podinfo-5676f4b56d-q7zsw",
+  "reason": "BackOff"
+ },
+ {
+  "count": 21,
+  "deployment": "podinfo",
+  "first_seen": "2026-12-31T17:24:06+00:00",
+  "last_seen": "2026-12-31T18:01:05+00:00",
+  "message": "Back-off restarting failed container podinfo in pod podinfo-5676f4b56d-6s7wd_demo(3dc43cac-af30-4101-8702-4250a71314b5)",
+  "namespace": "demo",
+  "pod": "podinfo-5676f4b56d-6s7wd",
+  "reason": "BackOff"
+ },
+ {
+  "count": 1,
+  "deployment": "podinfo",
+  "first_seen": "2026-12-31T18:01:26+00:00",
+  "last_seen": "2026-12-31T18:01:26+00:00",
+  "message": "Readiness probe failed: Get \"http://10.244.1.49:9898/readyz\": dial tcp 10.244.1.49:9898: connect: connection refused",
+  "namespace": "demo",
+  "pod": "podinfo-649d99444d-n4np5",
+  "reason": "Unhealthy"
+ },
+ {
+  "count": 1,
+  "deployment": "podinfo",
+  "first_seen": "2026-12-31T18:01:27+00:00",
+  "last_seen": "2026-12-31T18:01:27+00:00",
+  "message": "Readiness probe failed: Get \"http://10.244.1.50:9898/readyz\": dial tcp 10.244.1.50:9898: connect: connection refused",
+  "namespace": "demo",
+  "pod": "podinfo-649d99444d-qn6dl",
+  "reason": "Unhealthy"
+ }
+]
