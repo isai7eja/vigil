@@ -1,0 +1,87 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata: { name: deploy-impact, namespace: deploy-impact, labels: { app: deploy-impact } }
+spec:
+  replicas: 2   # two of everything: proves SKIP LOCKED / dedupe; lets the PDB allow one voluntary disruption
+  selector: { matchLabels: { app: deploy-impact } }
+  template:
+    metadata: { labels: { app: deploy-impact } }
+    spec:
+      serviceAccountName: deploy-impact
+      priorityClassName: deploy-impact-high
+      terminationGracePeriodSeconds: 20
+      affinity:
+        podAntiAffinity:
+          preferredDuringSchedulingIgnoredDuringExecution:
+            - weight: 100
+              podAffinityTerm: { topologyKey: kubernetes.io/hostname, labelSelector: { matchLabels: { app: deploy-impact } } }
+      containers:
+        - name: api
+          image: deploy-impact:0.1.0-d2ce934-dirty1798736598
+          imagePullPolicy: Never
+          args: [--config, /config/tasks.kind.yaml, serve, api]
+          envFrom: [{ secretRef: { name: deploy-impact-db } }]
+          env: &env
+            - { name: NARRATOR_PROMPT_FILE, value: /config/narrator_prompt.md }
+            - { name: LOG_LEVEL, value: INFO }
+          ports: [{ name: http, containerPort: 8080 }]
+          readinessProbe: { httpGet: { path: /readyz, port: http }, periodSeconds: 10 }
+          livenessProbe: { httpGet: { path: /healthz, port: http }, periodSeconds: 20, failureThreshold: 6 }
+          resources: &res { requests: { cpu: 20m, memory: 96Mi }, limits: { memory: 256Mi } }
+          volumeMounts: &mounts [{ name: config, mountPath: /config }, { name: reports, mountPath: /reports }]
+        - name: scheduler
+          image: deploy-impact:0.1.0-d2ce934-dirty1798736598
+          imagePullPolicy: Never
+          args: [--config, /config/tasks.kind.yaml, serve, scheduler]
+          envFrom: [{ secretRef: { name: deploy-impact-db } }]
+          env: *env
+          resources: *res
+          volumeMounts: *mounts
+        - name: worker
+          image: deploy-impact:0.1.0-d2ce934-dirty1798736598
+          imagePullPolicy: Never
+          args: [--config, /config/tasks.kind.yaml, serve, worker]
+          envFrom: [{ secretRef: { name: deploy-impact-db } }]
+          env: *env
+          resources: { requests: { cpu: 50m, memory: 128Mi }, limits: { memory: 384Mi } }
+          volumeMounts: *mounts
+      volumes:
+        - { name: config, configMap: { name: deploy-impact-config } }
+        - { name: reports, emptyDir: {} }   # reports are also stored in Postgres (GET /jobs/{id})
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata: { name: event-collector, namespace: deploy-impact, labels: { app: event-collector } }
+spec:
+  replicas: 1
+  strategy: { type: Recreate }   # one watcher; duplicates would be harmless (upsert by uid) but wasteful
+  selector: { matchLabels: { app: event-collector } }
+  template:
+    metadata: { labels: { app: event-collector } }
+    spec:
+      serviceAccountName: deploy-impact
+      priorityClassName: deploy-impact-high
+      containers:
+        - name: collector
+          image: deploy-impact:0.1.0-d2ce934-dirty1798736598
+          imagePullPolicy: Never
+          args: [--config, /config/tasks.kind.yaml, serve, collector]
+          envFrom: [{ secretRef: { name: deploy-impact-db } }]
+          env: [{ name: NARRATOR_PROMPT_FILE, value: /config/narrator_prompt.md }]
+          resources: { requests: { cpu: 20m, memory: 96Mi }, limits: { memory: 256Mi } }
+          volumeMounts: [{ name: config, mountPath: /config }]
+      volumes: [{ name: config, configMap: { name: deploy-impact-config } }]
+---
+apiVersion: v1
+kind: Service
+metadata: { name: deploy-impact, namespace: deploy-impact }
+spec:
+  selector: { app: deploy-impact }
+  ports: [{ name: http, port: 8080, targetPort: http }]
+---
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata: { name: deploy-impact-api, namespace: deploy-impact }
+spec:
+  minAvailable: 1
+  selector: { matchLabels: { app: deploy-impact } }
