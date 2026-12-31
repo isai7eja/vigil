@@ -1,4 +1,4 @@
-# Investigator agent identity (plan 2.16 layer 1): get/list/watch only. Never granted: any write verb, secrets,
+# Investigator agent identity: get/list/watch only. Never granted: any write verb, secrets,
 # pods/exec|attach|portforward|ephemeralcontainers, nodes/proxy, serviceaccounts/token, impersonate,
 # escalate, bind. The startup self-check (tools/selfcheck.py) disables investigations if any of those appear.
 apiVersion: v1

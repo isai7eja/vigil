@@ -25,7 +25,7 @@ spec:
               podAffinityTerm: { topologyKey: kubernetes.io/hostname, labelSelector: { matchLabels: { app: deploy-impact } } }
       containers:
         - name: api
-          image: deploy-impact:0.1.0-cca679a
+          image: deploy-impact:0.1.0-728af2b
           imagePullPolicy: Never
           args: [--config, /config/tasks.kind.yaml, serve, api]
           envFrom: [{ secretRef: { name: deploy-impact-db } }]
@@ -38,7 +38,7 @@ spec:
           resources: &res { requests: { cpu: 20m, memory: 96Mi }, limits: { memory: 256Mi } }
           volumeMounts: &mounts [{ name: config, mountPath: /config }, { name: artifacts, mountPath: /artifacts }]
         - name: scheduler
-          image: deploy-impact:0.1.0-cca679a
+          image: deploy-impact:0.1.0-728af2b
           imagePullPolicy: Never
           args: [--config, /config/tasks.kind.yaml, serve, scheduler]
           envFrom: [{ secretRef: { name: deploy-impact-db } }]
@@ -46,7 +46,7 @@ spec:
           resources: *res
           volumeMounts: *mounts
         - name: worker
-          image: deploy-impact:0.1.0-cca679a
+          image: deploy-impact:0.1.0-728af2b
           imagePullPolicy: Never
           args: [--config, /config/tasks.kind.yaml, serve, worker]
           envFrom: [{ secretRef: { name: deploy-impact-db } }]
@@ -55,8 +55,8 @@ spec:
           volumeMounts: *mounts
       volumes:
         - { name: config, configMap: { name: deploy-impact-config } }
-        # One RWO local-path PVC shared by both replicas: kind has one worker node, so both pods land there
-        # (decision 0014). Production uses an object store behind the same ArtifactStore interface.
+        # One RWO local-path PVC shared by both replicas: kind has one worker node, so both pods land there.
+        # Production uses an object store behind the same ArtifactStore interface.
         - { name: artifacts, persistentVolumeClaim: { claimName: deploy-impact-artifacts } }
 ---
 apiVersion: apps/v1
@@ -73,7 +73,7 @@ spec:
       priorityClassName: deploy-impact-high
       containers:
         - name: collector
-          image: deploy-impact:0.1.0-cca679a
+          image: deploy-impact:0.1.0-728af2b
           imagePullPolicy: Never
           args: [--config, /config/tasks.kind.yaml, serve, collector]
           envFrom: [{ secretRef: { name: deploy-impact-db } }]

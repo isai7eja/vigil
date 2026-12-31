@@ -1,4 +1,4 @@
-# Node inspector (plan 2.16 layer 2). Host paths are mounted READ-ONLY; no hostPID, no hostNetwork, not
+# Node inspector. Host paths are mounted READ-ONLY; no hostPID, no hostNetwork, not
 # privileged, no container runtime socket, no kubelet credentials, no ServiceAccount token. Everything it
 # reports comes from reading files under these mounts. tests/test_inspector.py asserts this spec.
 apiVersion: apps/v1
@@ -22,7 +22,7 @@ spec:
         seccompProfile: { type: RuntimeDefault }
       containers:
         - name: inspector
-          image: deploy-impact:0.1.0-cca679a
+          image: deploy-impact:0.1.0-728af2b
           imagePullPolicy: Never
           command: [python, -m, deploy_impact.inspector]
           env:
@@ -39,10 +39,11 @@ spec:
             allowPrivilegeEscalation: false
             readOnlyRootFilesystem: true
             capabilities: { drop: [ALL] }
+          # recursiveReadOnly: submounts under /sys and /var/log (cgroup fs, log volumes) stay read-only too
           volumeMounts:
-            - { name: proc, mountPath: /host/proc, readOnly: true }
-            - { name: sys, mountPath: /host/sys, readOnly: true }
-            - { name: varlog, mountPath: /host/var/log, readOnly: true }
+            - { name: proc, mountPath: /host/proc, readOnly: true, recursiveReadOnly: IfPossible }
+            - { name: sys, mountPath: /host/sys, readOnly: true, recursiveReadOnly: IfPossible }
+            - { name: varlog, mountPath: /host/var/log, readOnly: true, recursiveReadOnly: IfPossible }
             - { name: osrelease, mountPath: /host/etc/os-release, readOnly: true }
       volumes:
         - { name: proc, hostPath: { path: /proc, type: Directory } }
