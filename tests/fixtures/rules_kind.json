@@ -1,310 +1,6 @@
 {
- "1943a1367b1326de4fca474e": {
-  "at": "2026-12-31T18:26:28.645000+00:00",
-  "query": "sum by (namespace, deployment) (deploy_impact:deployment_cpu:sum{namespace=~\"^(demo|deploy\\\\-impact|monitoring|argocd)$\"})",
-  "result": [
-   {
-    "labels": {
-     "deployment": "kps-kube-prometheus-stack-operator",
-     "namespace": "monitoring"
-    },
-    "value": 0.0035764032466631206
-   },
-   {
-    "labels": {
-     "deployment": "kps-kube-state-metrics",
-     "namespace": "monitoring"
-    },
-    "value": 0.002147337684525887
-   },
-   {
-    "labels": {
-     "deployment": "argocd-redis",
-     "namespace": "argocd"
-    },
-    "value": 0.0021263536743740116
-   },
-   {
-    "labels": {
-     "deployment": "argocd-applicationset-controller",
-     "namespace": "argocd"
-    },
-    "value": 0.0011288575558861113
-   },
-   {
-    "labels": {
-     "deployment": "argocd-notifications-controller",
-     "namespace": "argocd"
-    },
-    "value": 0.0006205460587922076
-   },
-   {
-    "labels": {
-     "deployment": "argocd-repo-server",
-     "namespace": "argocd"
-    },
-    "value": 0.003001676994713435
-   },
-   {
-    "labels": {
-     "deployment": "argocd-server",
-     "namespace": "argocd"
-    },
-    "value": 0.001567823287362165
-   },
-   {
-    "labels": {
-     "deployment": "podinfo",
-     "namespace": "demo"
-    },
-    "value": 0.006379649046458479
-   },
-   {
-    "labels": {
-     "deployment": "deploy-impact",
-     "namespace": "deploy-impact"
-    },
-    "value": 0.023905281623920895
-   },
-   {
-    "labels": {
-     "deployment": "event-collector",
-     "namespace": "deploy-impact"
-    },
-    "value": 0.0006810350286881935
-   }
-  ]
- },
- "3427fc62f04bebe4722b2deb": {
-  "at": "2026-12-31T18:26:28.645000+00:00",
-  "query": "sum by (namespace, deployment) ((sum by (namespace, pod) (kube_pod_container_resource_requests{namespace=~\"^(demo|deploy\\\\-impact|monitoring|argocd)$\", resource=\"cpu\"})) * on (namespace, pod) group_left (deployment) max by (namespace, pod, deployment) ( max by (namespace, pod, replicaset) (label_replace(kube_pod_owner{namespace=~\"^(demo|deploy\\\\-impact|monitoring|argocd)$\", owner_kind=\"ReplicaSet\"}, \"replicaset\", \"$1\", \"owner_name\", \"(.*)\")) * on (namespace, replicaset) group_left (deployment) max by (namespace, replicaset, deployment) (label_replace(kube_replicaset_owner{namespace=~\"^(demo|deploy\\\\-impact|monitoring|argocd)$\", owner_kind=\"Deployment\"}, \"deployment\", \"$1\", \"owner_name\", \"(.*)\"))))",
-  "result": [
-   {
-    "labels": {
-     "deployment": "kps-kube-state-metrics",
-     "namespace": "monitoring"
-    },
-    "value": 0.01
-   },
-   {
-    "labels": {
-     "deployment": "kps-kube-prometheus-stack-operator",
-     "namespace": "monitoring"
-    },
-    "value": 0.02
-   },
-   {
-    "labels": {
-     "deployment": "argocd-redis",
-     "namespace": "argocd"
-    },
-    "value": 0.01
-   },
-   {
-    "labels": {
-     "deployment": "argocd-server",
-     "namespace": "argocd"
-    },
-    "value": 0.02
-   },
-   {
-    "labels": {
-     "deployment": "argocd-applicationset-controller",
-     "namespace": "argocd"
-    },
-    "value": 0.01
-   },
-   {
-    "labels": {
-     "deployment": "argocd-notifications-controller",
-     "namespace": "argocd"
-    },
-    "value": 0.01
-   },
-   {
-    "labels": {
-     "deployment": "argocd-repo-server",
-     "namespace": "argocd"
-    },
-    "value": 0.02
-   },
-   {
-    "labels": {
-     "deployment": "podinfo",
-     "namespace": "demo"
-    },
-    "value": 0.1
-   },
-   {
-    "labels": {
-     "deployment": "deploy-impact",
-     "namespace": "deploy-impact"
-    },
-    "value": 0.18
-   },
-   {
-    "labels": {
-     "deployment": "event-collector",
-     "namespace": "deploy-impact"
-    },
-    "value": 0.02
-   }
-  ]
- },
- "46f83b7e49dd0a918f473144": {
-  "at": "2026-12-31T18:26:28.645000+00:00",
-  "query": "sum by (namespace, deployment) (deploy_impact:deployment_memory:sum{namespace=~\"^(demo|deploy\\\\-impact|monitoring|argocd)$\"})",
-  "result": [
-   {
-    "labels": {
-     "deployment": "kps-kube-prometheus-stack-operator",
-     "namespace": "monitoring"
-    },
-    "value": 33218560.0
-   },
-   {
-    "labels": {
-     "deployment": "kps-kube-state-metrics",
-     "namespace": "monitoring"
-    },
-    "value": 28692480.0
-   },
-   {
-    "labels": {
-     "deployment": "argocd-redis",
-     "namespace": "argocd"
-    },
-    "value": 6164480.0
-   },
-   {
-    "labels": {
-     "deployment": "argocd-applicationset-controller",
-     "namespace": "argocd"
-    },
-    "value": 28663808.0
-   },
-   {
-    "labels": {
-     "deployment": "argocd-notifications-controller",
-     "namespace": "argocd"
-    },
-    "value": 22306816.0
-   },
-   {
-    "labels": {
-     "deployment": "argocd-repo-server",
-     "namespace": "argocd"
-    },
-    "value": 55607296.0
-   },
-   {
-    "labels": {
-     "deployment": "argocd-server",
-     "namespace": "argocd"
-    },
-    "value": 30052352.0
-   },
-   {
-    "labels": {
-     "deployment": "podinfo",
-     "namespace": "demo"
-    },
-    "value": 68825088.0
-   },
-   {
-    "labels": {
-     "deployment": "deploy-impact",
-     "namespace": "deploy-impact"
-    },
-    "value": 528130048.0
-   },
-   {
-    "labels": {
-     "deployment": "event-collector",
-     "namespace": "deploy-impact"
-    },
-    "value": 98746368.0
-   }
-  ]
- },
- "72da3255b8d0d32190d31830": {
-  "at": "2026-12-31T18:26:28.645000+00:00",
-  "query": "sum by (namespace, deployment) ((sum by (namespace, pod) (kube_pod_container_resource_requests{namespace=~\"^(demo|deploy\\\\-impact|monitoring|argocd)$\", resource=\"memory\"})) * on (namespace, pod) group_left (deployment) max by (namespace, pod, deployment) ( max by (namespace, pod, replicaset) (label_replace(kube_pod_owner{namespace=~\"^(demo|deploy\\\\-impact|monitoring|argocd)$\", owner_kind=\"ReplicaSet\"}, \"replicaset\", \"$1\", \"owner_name\", \"(.*)\")) * on (namespace, replicaset) group_left (deployment) max by (namespace, replicaset, deployment) (label_replace(kube_replicaset_owner{namespace=~\"^(demo|deploy\\\\-impact|monitoring|argocd)$\", owner_kind=\"Deployment\"}, \"deployment\", \"$1\", \"owner_name\", \"(.*)\"))))",
-  "result": [
-   {
-    "labels": {
-     "deployment": "kps-kube-state-metrics",
-     "namespace": "monitoring"
-    },
-    "value": 50331648.0
-   },
-   {
-    "labels": {
-     "deployment": "kps-kube-prometheus-stack-operator",
-     "namespace": "monitoring"
-    },
-    "value": 67108864.0
-   },
-   {
-    "labels": {
-     "deployment": "argocd-redis",
-     "namespace": "argocd"
-    },
-    "value": 33554432.0
-   },
-   {
-    "labels": {
-     "deployment": "argocd-server",
-     "namespace": "argocd"
-    },
-    "value": 67108864.0
-   },
-   {
-    "labels": {
-     "deployment": "argocd-applicationset-controller",
-     "namespace": "argocd"
-    },
-    "value": 33554432.0
-   },
-   {
-    "labels": {
-     "deployment": "argocd-notifications-controller",
-     "namespace": "argocd"
-    },
-    "value": 33554432.0
-   },
-   {
-    "labels": {
-     "deployment": "argocd-repo-server",
-     "namespace": "argocd"
-    },
-    "value": 100663296.0
-   },
-   {
-    "labels": {
-     "deployment": "podinfo",
-     "namespace": "demo"
-    },
-    "value": 134217728.0
-   },
-   {
-    "labels": {
-     "deployment": "deploy-impact",
-     "namespace": "deploy-impact"
-    },
-    "value": 671088640.0
-   },
-   {
-    "labels": {
-     "deployment": "event-collector",
-     "namespace": "deploy-impact"
-    },
-    "value": 100663296.0
-   }
-  ]
- },
- "7bf8541fc3de9441841f3ae1": {
-  "at": "2026-12-31T18:26:28.645000+00:00",
+ "0c7f1d726bf0124205a498c6": {
+  "at": "2026-12-31T18:35:28.645000+00:00",
   "query": "sum by (namespace, deployment) (deploy_impact:deployment_resource_requests:sum{namespace=~\"^(demo|deploy\\\\-impact|monitoring|argocd)$\", resource=\"cpu\"})",
   "result": [
    {
@@ -379,170 +75,170 @@
    }
   ]
  },
- "ad151a7529d6638191b08d5e": {
-  "at": "2026-12-31T18:26:28.645000+00:00",
-  "query": "sum by (namespace, deployment) ((sum by (namespace, pod) (rate(container_cpu_usage_seconds_total{namespace=~\"^(demo|deploy\\\\-impact|monitoring|argocd)$\", container!=\"\", container!=\"POD\"}[5m]))) * on (namespace, pod) group_left (deployment) max by (namespace, pod, deployment) ( max by (namespace, pod, replicaset) (label_replace(kube_pod_owner{namespace=~\"^(demo|deploy\\\\-impact|monitoring|argocd)$\", owner_kind=\"ReplicaSet\"}, \"replicaset\", \"$1\", \"owner_name\", \"(.*)\")) * on (namespace, replicaset) group_left (deployment) max by (namespace, replicaset, deployment) (label_replace(kube_replicaset_owner{namespace=~\"^(demo|deploy\\\\-impact|monitoring|argocd)$\", owner_kind=\"Deployment\"}, \"deployment\", \"$1\", \"owner_name\", \"(.*)\"))))",
-  "result": [
-   {
-    "labels": {
-     "deployment": "kps-kube-prometheus-stack-operator",
-     "namespace": "monitoring"
-    },
-    "value": 0.0035764032466631206
-   },
-   {
-    "labels": {
-     "deployment": "kps-kube-state-metrics",
-     "namespace": "monitoring"
-    },
-    "value": 0.002147337684525887
-   },
-   {
-    "labels": {
-     "deployment": "argocd-redis",
-     "namespace": "argocd"
-    },
-    "value": 0.0021263536743740116
-   },
-   {
-    "labels": {
-     "deployment": "argocd-applicationset-controller",
-     "namespace": "argocd"
-    },
-    "value": 0.0011288575558861113
-   },
-   {
-    "labels": {
-     "deployment": "argocd-notifications-controller",
-     "namespace": "argocd"
-    },
-    "value": 0.0006205460587922076
-   },
-   {
-    "labels": {
-     "deployment": "argocd-repo-server",
-     "namespace": "argocd"
-    },
-    "value": 0.003001676994713435
-   },
-   {
-    "labels": {
-     "deployment": "argocd-server",
-     "namespace": "argocd"
-    },
-    "value": 0.001567823287362165
-   },
-   {
-    "labels": {
-     "deployment": "podinfo",
-     "namespace": "demo"
-    },
-    "value": 0.006379649046458479
-   },
-   {
-    "labels": {
-     "deployment": "deploy-impact",
-     "namespace": "deploy-impact"
-    },
-    "value": 0.023907380248002166
-   },
-   {
-    "labels": {
-     "deployment": "event-collector",
-     "namespace": "deploy-impact"
-    },
-    "value": 0.0006810350286881935
-   }
-  ]
- },
- "bc7374d3ed5b97113c78bd72": {
-  "at": "2026-12-31T18:26:28.645000+00:00",
-  "query": "sum by (namespace, deployment) ((sum by (namespace, pod) (container_memory_working_set_bytes{namespace=~\"^(demo|deploy\\\\-impact|monitoring|argocd)$\", container!=\"\", container!=\"POD\"})) * on (namespace, pod) group_left (deployment) max by (namespace, pod, deployment) ( max by (namespace, pod, replicaset) (label_replace(kube_pod_owner{namespace=~\"^(demo|deploy\\\\-impact|monitoring|argocd)$\", owner_kind=\"ReplicaSet\"}, \"replicaset\", \"$1\", \"owner_name\", \"(.*)\")) * on (namespace, replicaset) group_left (deployment) max by (namespace, replicaset, deployment) (label_replace(kube_replicaset_owner{namespace=~\"^(demo|deploy\\\\-impact|monitoring|argocd)$\", owner_kind=\"Deployment\"}, \"deployment\", \"$1\", \"owner_name\", \"(.*)\"))))",
-  "result": [
-   {
-    "labels": {
-     "deployment": "kps-kube-prometheus-stack-operator",
-     "namespace": "monitoring"
-    },
-    "value": 33218560.0
-   },
-   {
-    "labels": {
-     "deployment": "kps-kube-state-metrics",
-     "namespace": "monitoring"
-    },
-    "value": 28692480.0
-   },
-   {
-    "labels": {
-     "deployment": "argocd-redis",
-     "namespace": "argocd"
-    },
-    "value": 6164480.0
-   },
-   {
-    "labels": {
-     "deployment": "argocd-applicationset-controller",
-     "namespace": "argocd"
-    },
-    "value": 28663808.0
-   },
-   {
-    "labels": {
-     "deployment": "argocd-notifications-controller",
-     "namespace": "argocd"
-    },
-    "value": 22306816.0
-   },
-   {
-    "labels": {
-     "deployment": "argocd-repo-server",
-     "namespace": "argocd"
-    },
-    "value": 55607296.0
-   },
-   {
-    "labels": {
-     "deployment": "argocd-server",
-     "namespace": "argocd"
-    },
-    "value": 30052352.0
-   },
-   {
-    "labels": {
-     "deployment": "podinfo",
-     "namespace": "demo"
-    },
-    "value": 68825088.0
-   },
-   {
-    "labels": {
-     "deployment": "deploy-impact",
-     "namespace": "deploy-impact"
-    },
-    "value": 528134144.0
-   },
-   {
-    "labels": {
-     "deployment": "event-collector",
-     "namespace": "deploy-impact"
-    },
-    "value": 98746368.0
-   }
-  ]
- },
- "d1c1c19b98706e6e3dea9aca": {
-  "at": "2026-12-31T18:27:18+00:00",
+ "21cbaf4566806dbca37ec27f": {
+  "at": "2026-12-31T18:35:34+00:00",
   "query": "max(timestamp(deploy_impact:deployment_memory:sum))",
   "result": [
    {
     "labels": {},
-    "value": 1798741588.645
+    "value": 1798742128.645
    }
   ]
  },
- "eb2adf6000bd0c71810340c5": {
-  "at": "2026-12-31T18:26:28.645000+00:00",
+ "4b5364c2e59fa7a61b2f5713": {
+  "at": "2026-12-31T18:35:28.645000+00:00",
+  "query": "sum by (namespace, deployment) ((sum by (namespace, pod) (max by (namespace, pod, container) (container_memory_working_set_bytes{namespace=~\"^(demo|deploy\\\\-impact|monitoring|argocd)$\", container!=\"\", container!=\"POD\"}))) * on (namespace, pod) group_left (deployment) max by (namespace, pod, deployment) ( max by (namespace, pod, replicaset) (label_replace(kube_pod_owner{namespace=~\"^(demo|deploy\\\\-impact|monitoring|argocd)$\", owner_kind=\"ReplicaSet\"}, \"replicaset\", \"$1\", \"owner_name\", \"(.*)\")) * on (namespace, replicaset) group_left (deployment) max by (namespace, replicaset, deployment) (label_replace(kube_replicaset_owner{namespace=~\"^(demo|deploy\\\\-impact|monitoring|argocd)$\", owner_kind=\"Deployment\"}, \"deployment\", \"$1\", \"owner_name\", \"(.*)\"))))",
+  "result": [
+   {
+    "labels": {
+     "deployment": "kps-kube-prometheus-stack-operator",
+     "namespace": "monitoring"
+    },
+    "value": 49356800.0
+   },
+   {
+    "labels": {
+     "deployment": "kps-kube-state-metrics",
+     "namespace": "monitoring"
+    },
+    "value": 29073408.0
+   },
+   {
+    "labels": {
+     "deployment": "argocd-redis",
+     "namespace": "argocd"
+    },
+    "value": 6066176.0
+   },
+   {
+    "labels": {
+     "deployment": "argocd-applicationset-controller",
+     "namespace": "argocd"
+    },
+    "value": 28835840.0
+   },
+   {
+    "labels": {
+     "deployment": "argocd-notifications-controller",
+     "namespace": "argocd"
+    },
+    "value": 22884352.0
+   },
+   {
+    "labels": {
+     "deployment": "argocd-repo-server",
+     "namespace": "argocd"
+    },
+    "value": 55160832.0
+   },
+   {
+    "labels": {
+     "deployment": "argocd-server",
+     "namespace": "argocd"
+    },
+    "value": 30089216.0
+   },
+   {
+    "labels": {
+     "deployment": "podinfo",
+     "namespace": "demo"
+    },
+    "value": 48136192.0
+   },
+   {
+    "labels": {
+     "deployment": "deploy-impact",
+     "namespace": "deploy-impact"
+    },
+    "value": 533966848.0
+   },
+   {
+    "labels": {
+     "deployment": "event-collector",
+     "namespace": "deploy-impact"
+    },
+    "value": 98865152.0
+   }
+  ]
+ },
+ "7d02ac378eaf4db40b716d6d": {
+  "at": "2026-12-31T18:35:28.645000+00:00",
+  "query": "sum by (namespace, deployment) ((sum by (namespace, pod) (kube_pod_container_resource_requests{namespace=~\"^(demo|deploy\\\\-impact|monitoring|argocd)$\", resource=\"cpu\"})) * on (namespace, pod) group_left (deployment) max by (namespace, pod, deployment) ( max by (namespace, pod, replicaset) (label_replace(kube_pod_owner{namespace=~\"^(demo|deploy\\\\-impact|monitoring|argocd)$\", owner_kind=\"ReplicaSet\"}, \"replicaset\", \"$1\", \"owner_name\", \"(.*)\")) * on (namespace, replicaset) group_left (deployment) max by (namespace, replicaset, deployment) (label_replace(kube_replicaset_owner{namespace=~\"^(demo|deploy\\\\-impact|monitoring|argocd)$\", owner_kind=\"Deployment\"}, \"deployment\", \"$1\", \"owner_name\", \"(.*)\"))))",
+  "result": [
+   {
+    "labels": {
+     "deployment": "kps-kube-state-metrics",
+     "namespace": "monitoring"
+    },
+    "value": 0.01
+   },
+   {
+    "labels": {
+     "deployment": "kps-kube-prometheus-stack-operator",
+     "namespace": "monitoring"
+    },
+    "value": 0.02
+   },
+   {
+    "labels": {
+     "deployment": "argocd-redis",
+     "namespace": "argocd"
+    },
+    "value": 0.01
+   },
+   {
+    "labels": {
+     "deployment": "argocd-server",
+     "namespace": "argocd"
+    },
+    "value": 0.02
+   },
+   {
+    "labels": {
+     "deployment": "argocd-applicationset-controller",
+     "namespace": "argocd"
+    },
+    "value": 0.01
+   },
+   {
+    "labels": {
+     "deployment": "argocd-notifications-controller",
+     "namespace": "argocd"
+    },
+    "value": 0.01
+   },
+   {
+    "labels": {
+     "deployment": "argocd-repo-server",
+     "namespace": "argocd"
+    },
+    "value": 0.02
+   },
+   {
+    "labels": {
+     "deployment": "podinfo",
+     "namespace": "demo"
+    },
+    "value": 0.1
+   },
+   {
+    "labels": {
+     "deployment": "deploy-impact",
+     "namespace": "deploy-impact"
+    },
+    "value": 0.18
+   },
+   {
+    "labels": {
+     "deployment": "event-collector",
+     "namespace": "deploy-impact"
+    },
+    "value": 0.02
+   }
+  ]
+ },
+ "aef2c50aabdaa5fb5945ff6d": {
+  "at": "2026-12-31T18:35:28.645000+00:00",
   "query": "sum by (namespace, deployment) (deploy_impact:deployment_resource_requests:sum{namespace=~\"^(demo|deploy\\\\-impact|monitoring|argocd)$\", resource=\"memory\"})",
   "result": [
    {
@@ -614,6 +310,310 @@
      "namespace": "deploy-impact"
     },
     "value": 100663296.0
+   }
+  ]
+ },
+ "bc0c6719ccf260455904a196": {
+  "at": "2026-12-31T18:35:28.645000+00:00",
+  "query": "sum by (namespace, deployment) ((sum by (namespace, pod) (rate(container_cpu_usage_seconds_total{namespace=~\"^(demo|deploy\\\\-impact|monitoring|argocd)$\", container!=\"\", container!=\"POD\"}[5m]))) * on (namespace, pod) group_left (deployment) max by (namespace, pod, deployment) ( max by (namespace, pod, replicaset) (label_replace(kube_pod_owner{namespace=~\"^(demo|deploy\\\\-impact|monitoring|argocd)$\", owner_kind=\"ReplicaSet\"}, \"replicaset\", \"$1\", \"owner_name\", \"(.*)\")) * on (namespace, replicaset) group_left (deployment) max by (namespace, replicaset, deployment) (label_replace(kube_replicaset_owner{namespace=~\"^(demo|deploy\\\\-impact|monitoring|argocd)$\", owner_kind=\"Deployment\"}, \"deployment\", \"$1\", \"owner_name\", \"(.*)\"))))",
+  "result": [
+   {
+    "labels": {
+     "deployment": "kps-kube-prometheus-stack-operator",
+     "namespace": "monitoring"
+    },
+    "value": 0.003277713108882511
+   },
+   {
+    "labels": {
+     "deployment": "kps-kube-state-metrics",
+     "namespace": "monitoring"
+    },
+    "value": 0.0020619180391872275
+   },
+   {
+    "labels": {
+     "deployment": "argocd-redis",
+     "namespace": "argocd"
+    },
+    "value": 0.0021784623024768395
+   },
+   {
+    "labels": {
+     "deployment": "argocd-applicationset-controller",
+     "namespace": "argocd"
+    },
+    "value": 0.0011239949419034662
+   },
+   {
+    "labels": {
+     "deployment": "argocd-notifications-controller",
+     "namespace": "argocd"
+    },
+    "value": 0.0008510807385822583
+   },
+   {
+    "labels": {
+     "deployment": "argocd-repo-server",
+     "namespace": "argocd"
+    },
+    "value": 0.002740257788939327
+   },
+   {
+    "labels": {
+     "deployment": "argocd-server",
+     "namespace": "argocd"
+    },
+    "value": 0.001462635888453308
+   },
+   {
+    "labels": {
+     "deployment": "podinfo",
+     "namespace": "demo"
+    },
+    "value": 0.005576217480474127
+   },
+   {
+    "labels": {
+     "deployment": "deploy-impact",
+     "namespace": "deploy-impact"
+    },
+    "value": 0.030076701837561205
+   },
+   {
+    "labels": {
+     "deployment": "event-collector",
+     "namespace": "deploy-impact"
+    },
+    "value": 0.0009286653738846209
+   }
+  ]
+ },
+ "e9f03cb332afddd4d860586d": {
+  "at": "2026-12-31T18:35:28.645000+00:00",
+  "query": "sum by (namespace, deployment) (deploy_impact:deployment_cpu:sum{namespace=~\"^(demo|deploy\\\\-impact|monitoring|argocd)$\"})",
+  "result": [
+   {
+    "labels": {
+     "deployment": "kps-kube-prometheus-stack-operator",
+     "namespace": "monitoring"
+    },
+    "value": 0.003277713108882511
+   },
+   {
+    "labels": {
+     "deployment": "kps-kube-state-metrics",
+     "namespace": "monitoring"
+    },
+    "value": 0.0020619180391872275
+   },
+   {
+    "labels": {
+     "deployment": "argocd-redis",
+     "namespace": "argocd"
+    },
+    "value": 0.0021784623024768395
+   },
+   {
+    "labels": {
+     "deployment": "argocd-applicationset-controller",
+     "namespace": "argocd"
+    },
+    "value": 0.0011239949419034662
+   },
+   {
+    "labels": {
+     "deployment": "argocd-notifications-controller",
+     "namespace": "argocd"
+    },
+    "value": 0.0008510807385822583
+   },
+   {
+    "labels": {
+     "deployment": "argocd-repo-server",
+     "namespace": "argocd"
+    },
+    "value": 0.002740257788939327
+   },
+   {
+    "labels": {
+     "deployment": "argocd-server",
+     "namespace": "argocd"
+    },
+    "value": 0.001462635888453308
+   },
+   {
+    "labels": {
+     "deployment": "podinfo",
+     "namespace": "demo"
+    },
+    "value": 0.005576217480474127
+   },
+   {
+    "labels": {
+     "deployment": "deploy-impact",
+     "namespace": "deploy-impact"
+    },
+    "value": 0.030076701837561205
+   },
+   {
+    "labels": {
+     "deployment": "event-collector",
+     "namespace": "deploy-impact"
+    },
+    "value": 0.0009286653738846209
+   }
+  ]
+ },
+ "ec5a07b1c86331657e8dcbce": {
+  "at": "2026-12-31T18:35:28.645000+00:00",
+  "query": "sum by (namespace, deployment) ((sum by (namespace, pod) (kube_pod_container_resource_requests{namespace=~\"^(demo|deploy\\\\-impact|monitoring|argocd)$\", resource=\"memory\"})) * on (namespace, pod) group_left (deployment) max by (namespace, pod, deployment) ( max by (namespace, pod, replicaset) (label_replace(kube_pod_owner{namespace=~\"^(demo|deploy\\\\-impact|monitoring|argocd)$\", owner_kind=\"ReplicaSet\"}, \"replicaset\", \"$1\", \"owner_name\", \"(.*)\")) * on (namespace, replicaset) group_left (deployment) max by (namespace, replicaset, deployment) (label_replace(kube_replicaset_owner{namespace=~\"^(demo|deploy\\\\-impact|monitoring|argocd)$\", owner_kind=\"Deployment\"}, \"deployment\", \"$1\", \"owner_name\", \"(.*)\"))))",
+  "result": [
+   {
+    "labels": {
+     "deployment": "kps-kube-state-metrics",
+     "namespace": "monitoring"
+    },
+    "value": 50331648.0
+   },
+   {
+    "labels": {
+     "deployment": "kps-kube-prometheus-stack-operator",
+     "namespace": "monitoring"
+    },
+    "value": 67108864.0
+   },
+   {
+    "labels": {
+     "deployment": "argocd-redis",
+     "namespace": "argocd"
+    },
+    "value": 33554432.0
+   },
+   {
+    "labels": {
+     "deployment": "argocd-server",
+     "namespace": "argocd"
+    },
+    "value": 67108864.0
+   },
+   {
+    "labels": {
+     "deployment": "argocd-applicationset-controller",
+     "namespace": "argocd"
+    },
+    "value": 33554432.0
+   },
+   {
+    "labels": {
+     "deployment": "argocd-notifications-controller",
+     "namespace": "argocd"
+    },
+    "value": 33554432.0
+   },
+   {
+    "labels": {
+     "deployment": "argocd-repo-server",
+     "namespace": "argocd"
+    },
+    "value": 100663296.0
+   },
+   {
+    "labels": {
+     "deployment": "podinfo",
+     "namespace": "demo"
+    },
+    "value": 134217728.0
+   },
+   {
+    "labels": {
+     "deployment": "deploy-impact",
+     "namespace": "deploy-impact"
+    },
+    "value": 671088640.0
+   },
+   {
+    "labels": {
+     "deployment": "event-collector",
+     "namespace": "deploy-impact"
+    },
+    "value": 100663296.0
+   }
+  ]
+ },
+ "f106254dd57aa56df519da83": {
+  "at": "2026-12-31T18:35:28.645000+00:00",
+  "query": "sum by (namespace, deployment) (deploy_impact:deployment_memory:sum{namespace=~\"^(demo|deploy\\\\-impact|monitoring|argocd)$\"})",
+  "result": [
+   {
+    "labels": {
+     "deployment": "kps-kube-prometheus-stack-operator",
+     "namespace": "monitoring"
+    },
+    "value": 49356800.0
+   },
+   {
+    "labels": {
+     "deployment": "kps-kube-state-metrics",
+     "namespace": "monitoring"
+    },
+    "value": 29073408.0
+   },
+   {
+    "labels": {
+     "deployment": "argocd-redis",
+     "namespace": "argocd"
+    },
+    "value": 6066176.0
+   },
+   {
+    "labels": {
+     "deployment": "argocd-applicationset-controller",
+     "namespace": "argocd"
+    },
+    "value": 28835840.0
+   },
+   {
+    "labels": {
+     "deployment": "argocd-notifications-controller",
+     "namespace": "argocd"
+    },
+    "value": 22884352.0
+   },
+   {
+    "labels": {
+     "deployment": "argocd-repo-server",
+     "namespace": "argocd"
+    },
+    "value": 55160832.0
+   },
+   {
+    "labels": {
+     "deployment": "argocd-server",
+     "namespace": "argocd"
+    },
+    "value": 30089216.0
+   },
+   {
+    "labels": {
+     "deployment": "podinfo",
+     "namespace": "demo"
+    },
+    "value": 48136192.0
+   },
+   {
+    "labels": {
+     "deployment": "deploy-impact",
+     "namespace": "deploy-impact"
+    },
+    "value": 533966848.0
+   },
+   {
+    "labels": {
+     "deployment": "event-collector",
+     "namespace": "deploy-impact"
+    },
+    "value": 98865152.0
    }
   ]
  }

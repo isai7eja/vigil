@@ -129,6 +129,7 @@ def test_every_promql_selector_is_namespace_scoped():
         "quantile": 0.95,
         "resource": "cpu",
         "kind": "requests",
+        "min_requests": 100,
         "template": 'sum(rate(http_requests_total{namespace="{ns}", pod=~"{pods}"}[{rw}]))',
     }
     checked = 0

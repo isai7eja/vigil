@@ -50,13 +50,13 @@
   "result": [
    {
     "labels": {
-     "pod": "podinfo-6f987c9d46-g88rq"
+     "pod": "podinfo-6f987c9d46-6hm52"
     },
     "value": 1.0
    },
    {
     "labels": {
-     "pod": "podinfo-6f987c9d46-6hm52"
+     "pod": "podinfo-6f987c9d46-g88rq"
     },
     "value": 1.0
    }
@@ -72,13 +72,23 @@
    }
   ]
  },
+ "4d98084411e90dea282861e1": {
+  "at": "2026-12-31T16:51:14+00:00",
+  "query": "avg_over_time((sum(rate(container_cpu_cfs_throttled_periods_total{namespace=\"demo\", pod=~\"^(podinfo\\\\-6f987c9d46\\\\-6hm52|podinfo\\\\-6f987c9d46\\\\-g88rq)$\", container!=\"\", container!=\"POD\"}[5m])) / (sum(rate(container_cpu_cfs_periods_total{namespace=\"demo\", pod=~\"^(podinfo\\\\-6f987c9d46\\\\-6hm52|podinfo\\\\-6f987c9d46\\\\-g88rq)$\", container!=\"\", container!=\"POD\"}[5m])) > 0))[375s:1m])",
+  "result": [
+   {
+    "labels": {},
+    "value": 0.0
+   }
+  ]
+ },
  "5d0697c914e43a5aa14cd820": {
   "at": "2026-12-31T16:59:32+00:00",
   "query": "avg(sum by (pod) (max by (pod, container) (avg_over_time(container_memory_working_set_bytes{namespace=\"demo\", pod=~\"^(podinfo\\\\-847bc6b8db\\\\-pvbqv|podinfo\\\\-847bc6b8db\\\\-zcnmh)$\", container!=\"\", container!=\"POD\"}[375s]))))",
   "result": [
    {
     "labels": {},
-    "value": 21362657.28
+    "value": 21372682.240000002
    }
   ]
  },
@@ -145,16 +155,6 @@
    }
   ]
  },
- "b89a23db17ada068557186e6": {
-  "at": "2026-12-31T16:59:32+00:00",
-  "query": "avg_over_time((sum(rate(container_cpu_cfs_throttled_periods_total{namespace=\"demo\", pod=~\"^(podinfo\\\\-847bc6b8db\\\\-pvbqv|podinfo\\\\-847bc6b8db\\\\-zcnmh)$\", container!=\"\", container!=\"POD\"}[5m])) / sum(rate(container_cpu_cfs_periods_total{namespace=\"demo\", pod=~\"^(podinfo\\\\-847bc6b8db\\\\-pvbqv|podinfo\\\\-847bc6b8db\\\\-zcnmh)$\", container!=\"\", container!=\"POD\"}[5m])))[375s:1m])",
-  "result": [
-   {
-    "labels": {},
-    "value": 0.00041632593223854693
-   }
-  ]
- },
  "bcbb59d93a6d652e52357e08": {
   "at": "2026-12-31T16:51:14+00:00",
   "query": "avg_over_time((sum(rate(http_requests_total{namespace=\"demo\", pod=~\"^(podinfo\\\\-6f987c9d46\\\\-6hm52|podinfo\\\\-6f987c9d46\\\\-g88rq)$\", status=~\"5..\"}[5m])))[375s:1m])",
@@ -175,13 +175,13 @@
    }
   ]
  },
- "da00ab243a52d397d64ef12a": {
-  "at": "2026-12-31T16:51:14+00:00",
-  "query": "avg_over_time((sum(rate(container_cpu_cfs_throttled_periods_total{namespace=\"demo\", pod=~\"^(podinfo\\\\-6f987c9d46\\\\-6hm52|podinfo\\\\-6f987c9d46\\\\-g88rq)$\", container!=\"\", container!=\"POD\"}[5m])) / sum(rate(container_cpu_cfs_periods_total{namespace=\"demo\", pod=~\"^(podinfo\\\\-6f987c9d46\\\\-6hm52|podinfo\\\\-6f987c9d46\\\\-g88rq)$\", container!=\"\", container!=\"POD\"}[5m])))[375s:1m])",
+ "e19d814ed44f96ebe1815a5b": {
+  "at": "2026-12-31T16:59:32+00:00",
+  "query": "avg_over_time((sum(rate(container_cpu_cfs_throttled_periods_total{namespace=\"demo\", pod=~\"^(podinfo\\\\-847bc6b8db\\\\-pvbqv|podinfo\\\\-847bc6b8db\\\\-zcnmh)$\", container!=\"\", container!=\"POD\"}[5m])) / (sum(rate(container_cpu_cfs_periods_total{namespace=\"demo\", pod=~\"^(podinfo\\\\-847bc6b8db\\\\-pvbqv|podinfo\\\\-847bc6b8db\\\\-zcnmh)$\", container!=\"\", container!=\"POD\"}[5m])) > 0))[375s:1m])",
   "result": [
    {
     "labels": {},
-    "value": 0.0
+    "value": 0.00041632593223854693
    }
   ]
  },

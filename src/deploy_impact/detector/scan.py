@@ -48,8 +48,8 @@ class ScanMetric:
     name: str
     unit: str
     expr: Callable[
-        [str, int], str
-    ]  # (namespace selector, interval seconds) → PromQL by (namespace, deployment)
+        [str, int, Config], str
+    ]  # (namespace selector, interval s, config) → PromQL by (ns, deployment)
     scale: float
     floor: Callable[[Config], float]
     floor_kind: Literal["pct", "abs"]
@@ -59,7 +59,7 @@ SCAN_METRICS: dict[str, ScanMetric] = {
     "cpu_per_request": ScanMetric(
         "cpu_per_request",
         "ms",
-        Q.rec_cpu_per_request,
+        lambda sel, iv, c: Q.rec_cpu_per_request(sel, iv, c.scan.min_requests),
         1000.0,
         lambda c: c.thresholds.cpu_per_request_pct,
         "pct",
@@ -67,21 +67,43 @@ SCAN_METRICS: dict[str, ScanMetric] = {
     "memory_per_request": ScanMetric(
         "memory_per_request",
         "MiB",
-        Q.rec_memory_per_pod,
+        lambda sel, iv, c: Q.rec_memory_per_pod(sel, iv),
         1 / 2**20,
         lambda c: c.thresholds.memory_per_pod_pct,
         "pct",
     ),
     "latency_p95": ScanMetric(
-        "latency_p95", "ms", Q.rec_latency_p95, 1000.0, lambda c: c.thresholds.latency_p95_pct, "pct"
+        "latency_p95",
+        "ms",
+        lambda sel, iv, c: Q.rec_latency_p95(sel, iv),
+        1000.0,
+        lambda c: c.thresholds.latency_p95_pct,
+        "pct",
     ),
     "error_rate": ScanMetric(
-        "error_rate", "%", Q.rec_error_ratio, 100.0, lambda c: c.thresholds.error_rate_pp, "abs"
+        "error_rate",
+        "%",
+        lambda sel, iv, c: Q.rec_error_ratio(sel, iv),
+        100.0,
+        lambda c: c.thresholds.error_rate_pp,
+        "abs",
     ),
     "throttling": ScanMetric(
-        "throttling", "%", Q.rec_throttling, 100.0, lambda c: c.thresholds.throttling_pp, "abs"
+        "throttling",
+        "%",
+        lambda sel, iv, c: Q.rec_throttling(sel, iv),
+        100.0,
+        lambda c: c.thresholds.throttling_pp,
+        "abs",
     ),
-    "restarts_oom": ScanMetric("restarts_oom", "restarts", Q.rec_restarts, 1.0, lambda c: 1.0, "abs"),
+    "restarts_oom": ScanMetric(
+        "restarts_oom",
+        "restarts",
+        lambda sel, iv, c: Q.rec_restarts(sel, iv),
+        1.0,
+        lambda c: c.scan.restarts_floor,
+        "abs",
+    ),
 }
 
 
@@ -140,9 +162,11 @@ def judge(
     mad = statistics.median(abs(b - med) for b in baseline)
     sigma = MAD_TO_SIGMA * mad
     z = (value - med) / sigma if sigma > 0 else (float("inf") if value > med else 0.0)
-    beyond_floor = (
-        (100.0 * (value - med) / med > floor) if (floor_kind == "pct" and med > 0) else (value - med > floor)
-    )
+    if floor_kind == "pct":
+        # from an exact-zero median any increase is relative-infinite; the z rule still applies
+        beyond_floor = value > 0 if med == 0 else 100.0 * (value - med) / med > floor
+    else:
+        beyond_floor = value - med > floor
     anomalous = value > med and z > z_threshold and beyond_floor
     return ("anomalous" if anomalous else "normal"), med, mad, (None if z == float("inf") else round(z, 2))
 
@@ -166,7 +190,7 @@ class Scanner:
 
     def _values(self, metric: ScanMetric, sel: str, interval_s: int, at: datetime) -> dict[DepKey, float]:
         out: dict[DepKey, float] = {}
-        for s in self.m.query(metric.expr(sel, interval_s), at):
+        for s in self.m.query(metric.expr(sel, interval_s, self.cfg), at):
             ns, dep = s.labels.get("namespace"), s.labels.get("deployment")
             if ns and dep:
                 out[(ns, dep)] = s.value * metric.scale
@@ -258,7 +282,7 @@ class Scanner:
             metric=name,
             observed_at=now,
             summary=(
-                f"{app.namespace}/{app.deployment}: {name} {round(value, 3)} {metric.unit} vs seasonal median "
+                f"{app.namespace}/{app.deployment}: {name} {round(value, 4)} {metric.unit} vs seasonal median "
                 f"{_r(med)} {metric.unit} for {self.cfg.scan.anomaly.consecutive_scans} consecutive scans"
             ),
             facts={
@@ -276,7 +300,7 @@ class Scanner:
         )
 
     def scan_storage(self, sel: str, now: datetime) -> list[Flag]:
-        """PVCs predicted full within 7 days (linear fit over 6h). Namespace-scoped; once per PVC per streak."""
+        """PVCs predicted full within `scan.storage_forecast_days` (linear fit over 6h). Namespace-scoped; once per PVC per streak."""
         if "storage_fill_forecast" not in self.cfg.scan.checks:
             return []
         flags = []
@@ -286,7 +310,7 @@ class Scanner:
                 continue
             key = f"scan:{self.cfg.cluster}/{ns}/pvc/{pvc}:storage"
             st = self.streaks.kv_get(key) or {}
-            due = 0 <= s.value < 7
+            due = 0 <= s.value < self.cfg.scan.storage_forecast_days
             if due and not st.get("flagged"):
                 flags.append(
                     Flag(

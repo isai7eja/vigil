@@ -245,6 +245,9 @@ class ScanCfg(Strict):
     interval: str = "5m"
     checks: list[str] = Field(default_factory=lambda: sorted(SCAN_CHECKS))
     anomaly: AnomalyCfg = Field(default_factory=AnomalyCfg)
+    min_requests: int = 100  # per scan interval; below it cpu_per_request is not judged (ratio is noise)
+    restarts_floor: float = 1.0  # restarts per interval above the seasonal median before it counts
+    storage_forecast_days: float = 7.0  # flag PVCs predicted full sooner than this
 
     @field_validator("checks")
     @classmethod

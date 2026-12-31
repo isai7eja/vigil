@@ -78,11 +78,15 @@ class Series:
             return f"deploy_impact:container_cpu:rate5m{{{sel}}}"
         return f"rate(container_cpu_usage_seconds_total{{{sel}, {CADVISOR}}}[{self.rate_w}])"
 
-    def mem(self, sel: str) -> str:
-        """Working-set bytes per container."""
+    def mem_selector(self, sel: str) -> str:
+        """Plain series selector, for range functions (`avg_over_time(...[w])`); callers `max by` container."""
         if self.recorded:
             return f"deploy_impact:container_memory_working_set:bytes{{{sel}}}"
         return f"container_memory_working_set_bytes{{{sel}, {CADVISOR}}}"
+
+    def mem(self, sel: str) -> str:
+        """Working-set bytes per container, one series each (cAdvisor can briefly hold two after a restart)."""
+        return f"max by (namespace, pod, container) ({self.mem_selector(sel)})"
 
     def throttled(self, sel: str) -> str:
         if self.recorded:
@@ -120,9 +124,7 @@ def window_count(expr: str, window_s: int, step: str) -> str:
 
 def memory_per_pod_avg(ns: str, pods: str, window_s: int, s: Series) -> str:
     """Average working-set bytes per pod (all app containers summed) over the window."""
-    return (
-        f"avg(sum by (pod) (max by (pod, container) (avg_over_time({s.mem(_pods(ns, pods))}[{window_s}s]))))"
-    )
+    return f"avg(sum by (pod) (max by (pod, container) (avg_over_time({s.mem_selector(_pods(ns, pods))}[{window_s}s]))))"
 
 
 def memory_per_pod_quantile(ns: str, pods: str, window_s: int, step: str, quantile: float, s: Series) -> str:
@@ -147,7 +149,8 @@ def cpu_per_pod_peak(ns: str, pods: str, window_s: int, step: str, s: Series) ->
 
 def throttling_ratio(ns: str, pods: str, window_s: int, step: str, s: Series) -> str:
     sel = _pods(ns, pods)
-    return window_avg(f"sum({s.throttled(sel)}) / sum({s.periods(sel)})", window_s, step)
+    # steps where the pods ran no CFS periods are dropped (0/0 would make the whole window NaN)
+    return window_avg(f"sum({s.throttled(sel)}) / (sum({s.periods(sel)}) > 0)", window_s, step)
 
 
 def restarts(ns: str, pods: str, window_s: int) -> str:
@@ -262,9 +265,15 @@ def _rec_avg(series: str, ns_sel: str, interval_s: int, agg: str = "sum") -> str
     return f"{agg} by (namespace, deployment) (avg_over_time({series}{{{ns_sel}}}[{interval_s}s]))"
 
 
-def rec_cpu_per_request(ns_sel: str, interval_s: int) -> str:
-    """CPU core-seconds per request (traffic-normalized)."""
-    return _rec_avg("deploy_impact:deployment_cpu_per_request:ratio", ns_sel, interval_s)
+def rec_cpu_per_request(ns_sel: str, interval_s: int, min_requests: int) -> str:
+    """CPU core-seconds per request, only for apps with ≥ `min_requests` requests in the interval
+    (below that the ratio is noise; those apps get no value, so no judgement)."""
+    traffic = (
+        f"sum by (namespace, deployment) (avg_over_time(deploy_impact:deployment_requests:rate5m{{{ns_sel}}}"
+        f"[{interval_s}s])) * {interval_s} >= {min_requests}"
+    )
+    ratio = _rec_avg("deploy_impact:deployment_cpu_per_request:ratio", ns_sel, interval_s)
+    return f"{ratio} and on (namespace, deployment) ({traffic})"
 
 
 def rec_memory_per_pod(ns_sel: str, interval_s: int) -> str:
@@ -325,7 +334,7 @@ def rule_equivalence(ns_sel: str, rate_w: str = "5m") -> dict[str, tuple[str, st
     cpu = (
         f"sum by (namespace, pod) (rate(container_cpu_usage_seconds_total{{{ns_sel}, {CADVISOR}}}[{rate_w}]))"
     )
-    mem = f"sum by (namespace, pod) (container_memory_working_set_bytes{{{ns_sel}, {CADVISOR}}})"
+    mem = f"sum by (namespace, pod) (max by (namespace, pod, container) (container_memory_working_set_bytes{{{ns_sel}, {CADVISOR}}}))"
 
     def req(r: str) -> str:
         return f'sum by (namespace, pod) (kube_pod_container_resource_requests{{{ns_sel}, resource="{r}"}})'
