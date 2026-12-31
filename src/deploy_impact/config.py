@@ -300,6 +300,15 @@ class ArtifactsCfg(Strict):
     )
 
 
+class EventsCfg(Strict):
+    """Where Kubernetes events come from (D24): auto = Kfuse if it holds them, else our collector."""
+
+    source: Literal["auto", "collector", "kfuse"] = "auto"
+    kfuse_url: str = ""
+    kfuse_events_path: str = "/api/v1/events/query"
+    kfuse_token_env: str = "KFUSE_TOKEN"
+
+
 class DevCfg(Strict):
     time_scale: float = 1.0
 
@@ -323,6 +332,7 @@ class Config(Strict):
     image_sha_regex: str = r"^v?[0-9]+\.[0-9]+\.[0-9]+-(?P<sha>[0-9a-f]{7,40})$"
     git: GitCfg = Field(default_factory=GitCfg)
     publishers: dict[str, PublisherCfg] = Field(default_factory=dict)
+    events: EventsCfg = Field(default_factory=EventsCfg)
     dev: DevCfg = Field(default_factory=DevCfg)
 
     @field_validator("image_sha_regex")

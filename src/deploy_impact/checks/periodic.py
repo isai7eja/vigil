@@ -8,6 +8,7 @@ from typing import Any, NotRequired, Protocol, TypedDict
 
 from deploy_impact.config import Config, fmt_duration, parse_duration
 from deploy_impact.detector.rightsizing import RollingWindow, rolling_window
+from deploy_impact.events.source import CollectorEventSource, EventSource
 from deploy_impact.metrics import queries as Q
 from deploy_impact.metrics.source import MetricsSource, Sample
 from deploy_impact.scope import Scope
@@ -45,8 +46,15 @@ def _key(s: Sample) -> DepKey:
 
 
 class PeriodicReporter:
-    def __init__(self, cfg: Config, metrics: MetricsSource, store: ReportStore | None):
+    def __init__(
+        self,
+        cfg: Config,
+        metrics: MetricsSource,
+        store: ReportStore | None,
+        events: EventSource | None = None,
+    ):
         self.cfg, self.m, self.store = cfg, metrics, store
+        self.events: EventSource | None = events or (CollectorEventSource(store) if store else None)
         # Report rows are already limited to the report's namespaces by the PromQL selector; store lookups are
         # cluster-scoped and only joined onto those rows.
         self._cluster = Scope(cluster=cfg.cluster)
@@ -240,15 +248,15 @@ class PeriodicReporter:
         rst = self._by_dep(Q.dep_restarts(sel, w), now)
         ooms: dict[str, int] = defaultdict(int)
         evictions: dict[str, int] = defaultdict(int)
-        if self.store:
-            for e in self.store.events_between(
+        if self.events:
+            for e in self.events.events(
                 self._cluster, ctx["start"], now, ["OOMKilling", "OOMKilled", "Evicted"]
             ):
-                key = f"{e['namespace']}/{e.get('deployment') or e['pod']}"
-                if e["reason"] == "Evicted":
-                    evictions[key] += e.get("count", 1)
+                key = f"{e.namespace}/{e.deployment or e.pod}"
+                if e.reason == "Evicted":
+                    evictions[key] += e.count
                 else:
-                    ooms[key] += e.get("count", 1)
+                    ooms[key] += e.count
         rows: list[Row] = []
         for k, v in rst.items():
             name = f"{k[0]}/{k[1]}"

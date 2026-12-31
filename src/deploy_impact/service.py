@@ -16,6 +16,7 @@ from deploy_impact.cluster.annotations import AppDirectory
 from deploy_impact.config import Config, ConfigHolder, parse_duration
 from deploy_impact.detector.dispatch import FlagDispatcher
 from deploy_impact.detector.flags import Flag
+from deploy_impact.events.source import select_event_source
 from deploy_impact.metrics.source import PrometheusSource
 from deploy_impact.scheduler.engine import Engine, K8sClusterView
 from deploy_impact.store.db import Store
@@ -25,6 +26,7 @@ STOP = threading.Event()
 SCHED_INTERVAL_S = 30
 WORKER_IDLE_S = 5
 POLL_INTERVAL_S = 120
+DISCOVERY_EVERY_S = 3600  # event-source discovery and collector pruning (plan 2.15: startup and hourly)
 SCAN_SLOT_KEEP = timedelta(days=1)
 APPS = AppDirectory()  # Deployment annotations, listed once per 5 min for scans and flag dispatch
 ARTIFACT_CLEANUP_EVERY = timedelta(hours=6)
@@ -48,6 +50,8 @@ def build(config_path: str) -> tuple[ConfigHolder, Engine]:
     engine.flags = FlagDispatcher(
         lambda: engine.cfg, store, engine.artifacts, app_allows=_investigations_allowed
     )
+    engine.events, why = select_event_source(cfg, store, datetime.now(UTC))
+    log.info("Kubernetes events from %s (%s)", engine.events.name, why)
     return holder, engine
 
 
@@ -203,21 +207,26 @@ def poller_loop(engine: Engine) -> None:
 
 
 def collector_run(engine: Engine) -> None:
+    """Fallback event collector (D24): runs only while discovery finds no Kfuse events for this cluster."""
     from deploy_impact.events.collector import EventCollector
 
-    c = EventCollector(engine.store, engine.cfg.cluster, engine.cfg.exclude_namespaces)
-    threads = [
-        threading.Thread(target=c.run_events, args=(STOP.is_set,), daemon=True, name="events"),
-        threading.Thread(target=c.run_pods, args=(STOP.is_set,), daemon=True, name="pods"),
-    ]
-    for t in threads:
-        t.start()
+    started = False
     while not STOP.is_set():
         try:
-            c.prune()
+            src, why = select_event_source(engine.cfg, engine.store, datetime.now(UTC))
+            if src.name == "kfuse" and not started:
+                log.info("event collector idle: %s", why)
+            elif not started:
+                log.info("event collector starting: %s", why)
+                c = EventCollector(engine.store, engine.cfg.cluster, engine.cfg.exclude_namespaces)
+                for target, name in ((c.run_events, "events"), (c.run_pods, "pods")):
+                    threading.Thread(target=target, args=(STOP.is_set,), daemon=True, name=name).start()
+                started = True
+            if started:
+                c.prune()
         except Exception:
-            log.exception("prune failed")
-        STOP.wait(3600)
+            log.exception("collector tick failed")
+        STOP.wait(DISCOVERY_EVERY_S)
 
 
 def api_run(engine: Engine) -> None:

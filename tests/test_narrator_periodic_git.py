@@ -110,7 +110,15 @@ class FakeReportStore:
     def events_between(self, scope, s, e, reasons):
         assert scope.cluster
         return [
-            {"namespace": "demo", "deployment": "busy", "pod": "busy-1", "reason": "OOMKilled", "count": 1}
+            {
+                "namespace": "demo",
+                "deployment": "busy",
+                "pod": "busy-1",
+                "reason": "OOMKilled",
+                "count": 1,
+                "first_seen": "2026-12-31T11:30:00+00:00",
+                "last_seen": "2026-12-31T11:30:00+00:00",
+            }
         ]
 
     def deploy_jobs(self, scope, limit=50):

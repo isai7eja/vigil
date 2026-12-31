@@ -19,6 +19,7 @@ from deploy_impact.cluster.annotations import AppOverrides, parse_annotations
 from deploy_impact.config import Config, ConfigHolder, fmt_duration, parse_duration
 from deploy_impact.detector.flags import METRIC_FAMILY, Family, Flag, Trigger
 from deploy_impact.detector.review import Analyzer, DeployTarget
+from deploy_impact.events.source import CollectorEventSource, EventSource
 from deploy_impact.metrics.source import MetricsSource
 from deploy_impact.publish.narrator import make_narrator
 from deploy_impact.publish.publishers import make_publishers, publish_all
@@ -89,11 +90,13 @@ class Engine:
         cluster: ClusterView,
         artifacts: ArtifactStore | None = None,
         flags: FlagSink | None = None,
+        events: EventSource | None = None,
     ):
         self._cfg = cfg
         self.store, self.metrics, self.cluster = store, metrics, cluster
         self.artifacts: ArtifactStore = artifacts or FilesystemArtifactStore(self.cfg.artifacts.root)
         self.flags = flags
+        self.events: EventSource = events or CollectorEventSource(store)
 
     @property
     def cfg(self) -> Config:
@@ -412,12 +415,15 @@ class Engine:
         d = analysis.to_dict()
         d["checkpoint"] = fmt_duration(nominal)
         d["job_id"] = job.id
-        d["oom_events"] = self.store.events_between(
-            Scope(cluster=self.cfg.cluster, namespace=job.namespace, app=job.deployment),
-            job.rollout_completed_at,
-            now,
-            ["OOMKilled", "OOMKilling", "Evicted", "BackOff"],
-        )
+        d["oom_events"] = [
+            e.as_row()
+            for e in self.events.events(
+                Scope(cluster=self.cfg.cluster, namespace=job.namespace, app=job.deployment),
+                job.rollout_completed_at,
+                now,
+                ["OOMKilled", "OOMKilling", "Evicted", "BackOff"],
+            )
+        ]
         if any(e["reason"] in ("OOMKilled", "OOMKilling") for e in d["oom_events"]):
             for c in d["checks"]:
                 if c["name"] == "restarts_oom" and c["status"] != "regression":
@@ -471,7 +477,7 @@ class Engine:
         job = self.store.save(job, release=False, state="running")
         spec = job.spec
         window_s = parse_duration(spec["window"])
-        rep = PeriodicReporter(cfg, self.metrics, self.store).run(
+        rep = PeriodicReporter(cfg, self.metrics, self.store, self.events).run(
             name=spec["name"],
             namespaces=spec.get("scope", {}).get("namespaces", ["*"]),
             window_s=window_s,

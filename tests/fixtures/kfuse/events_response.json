@@ -1,0 +1,14 @@
+{
+  "_note": "Hand-written in the ASSUMED Kfuse events response shape (decision 0016); replace with a real recording when an endpoint is reachable.",
+  "events": [
+    {"involvedObject": {"kind": "Pod", "namespace": "demo", "name": "podinfo-7d9c-abcde"}, "reason": "OOMKilling",
+     "type": "Warning", "message": "Memory cgroup out of memory: Killed process 42 (podinfo)", "count": 2,
+     "firstTimestamp": "2026-12-31T10:05:00Z", "lastTimestamp": "2026-12-31T10:07:00Z"},
+    {"involvedObject": {"kind": "Pod", "namespace": "demo", "name": "other-5f4-zzzzz"}, "reason": "BackOff",
+     "type": "Warning", "message": "Back-off restarting failed container", "count": 5,
+     "firstTimestamp": "2026-12-31T10:01:00Z", "lastTimestamp": "2026-12-31T10:09:00Z",
+     "labels": {"deployment": "other"}},
+    {"involvedObject": {"kind": "Node", "name": ""}, "reason": "NodeNotReady",
+     "firstTimestamp": "2026-12-31T10:00:00Z", "lastTimestamp": "2026-12-31T10:00:00Z"}
+  ]
+}
