@@ -1,6 +1,8 @@
 """Flag intake: every flag (detector scan, deploy review, Alertmanager) goes through one dedupe point.
 
-Rules:
+Rules, in this order:
+- namespace in `exclude_namespaces` (names or globs) → dropped (`excluded`), not even the digest;
+- app annotated `exclude` or `investigations: "false"` → recorded, not dispatched (`not_enabled`);
 - triggers not listed in `investigations.triggers`, or investigations disabled → recorded, not dispatched;
 - same fingerprint (cluster, namespace, app, family) within `cooldown_per_fingerprint` → deduped;
 - `max_per_hour` accepted flags per cluster → further flags are rate-limited (recorded, not dispatched);
@@ -22,7 +24,7 @@ from deploy_impact.detector.flags import Flag
 from deploy_impact.scope import Scope
 
 log = logging.getLogger(__name__)
-Outcome = Literal["accepted", "deduped", "rate_limited", "not_enabled", "digest"]
+Outcome = Literal["accepted", "deduped", "rate_limited", "not_enabled", "excluded", "digest"]
 DIGEST_JOB = "_digest"
 
 
@@ -65,6 +67,10 @@ class FlagDispatcher:
         cfg = self.cfg_fn()
         inv = cfg.investigations
         fp = flag.fingerprint
+        ns = flag.scope.namespace
+        if ns and cfg.namespace_excluded(ns):  # alerts reach us for every namespace; exclusion still wins
+            log.info("flag %s (%s) dropped: namespace %s is excluded", fp, flag.trigger, ns)
+            return "excluded"
         if (
             not inv.enabled
             or flag.trigger not in inv.triggers

@@ -89,9 +89,12 @@ def _attach_deduped(store: Store) -> Callable[[Flag], None]:
 
 
 def _investigations_allowed(flag: Flag) -> bool:
-    """deploy-impact/investigations=false on the app's Deployment turns investigations off for it."""
+    """deploy-impact/investigations=false (or exclude=true) on the app's Deployment turns investigations off."""
     sc = flag.scope
-    return not (sc.namespace and sc.app) or APPS.overrides_of(sc.namespace, sc.app).investigations
+    if not (sc.namespace and sc.app):
+        return True
+    ov = APPS.overrides_of(sc.namespace, sc.app)
+    return ov.investigations and not ov.exclude
 
 
 def _artifacts_root(cfg: Config) -> str:
@@ -173,6 +176,27 @@ def discover(engine: Engine, now: datetime, only_new: bool) -> list[str]:
     )
 
 
+def housekeeping(engine: Engine, now: datetime) -> tuple[int, int]:
+    """Expire artifacts by retention and kv state nobody updates any more (also what a deleted app leaves
+    behind). Returns (artifact dirs removed, kv keys removed)."""
+    retention = RetentionDays(**engine.cfg.artifacts.retention_days)
+    removed = engine.artifacts.cleanup(retention, now)
+    store, inv = engine.store, engine.cfg.investigations
+    cooldown = timedelta(seconds=parse_duration(inv.cooldown_per_fingerprint))
+    kv = (
+        store.kv_delete_prefix_older("scan-slot:", now - SCAN_SLOT_KEEP)
+        + store.kv_delete_prefix_older("flags-hour:", now - FLAG_COUNTER_KEEP)
+        + store.kv_delete_prefix_older("flag:", now - cooldown - FLAG_COUNTER_KEEP)
+        # streaks of Deployments no longer scanned (deleted apps) stop being updated
+        + store.kv_delete_prefix_older("scan:", now - SCAN_SLOT_KEEP)
+        + store.kv_delete_prefix_older("profile-slot:", now - SCAN_SLOT_KEEP)
+        + prune_slack(engine.cfg, store, now)
+        # last image seen per Deployment: refreshed by every poller pass, so only gone apps expire
+        + store.kv_delete_prefix_older("seen:", now - timedelta(days=retention.reviews))
+    )
+    return removed, kv
+
+
 def scan_loop(engine: Engine) -> None:
     """Continuous scan plus housekeeping: artifact retention and old scan slots."""
     dispatcher = make_dispatcher(engine)
@@ -184,18 +208,7 @@ def scan_loop(engine: Engine) -> None:
                 discover(engine, now, only_new=True)
             discover(engine, now, only_new=False)
             if now - last_cleanup > ARTIFACT_CLEANUP_EVERY:
-                removed = engine.artifacts.cleanup(RetentionDays(**engine.cfg.artifacts.retention_days), now)
-                store, inv = engine.store, engine.cfg.investigations
-                cooldown = timedelta(seconds=parse_duration(inv.cooldown_per_fingerprint))
-                kv = (
-                    store.kv_delete_prefix_older("scan-slot:", now - SCAN_SLOT_KEEP)
-                    + store.kv_delete_prefix_older("flags-hour:", now - FLAG_COUNTER_KEEP)
-                    + store.kv_delete_prefix_older("flag:", now - cooldown - FLAG_COUNTER_KEEP)
-                    # streaks of Deployments no longer scanned (deleted apps) stop being updated
-                    + store.kv_delete_prefix_older("scan:", now - SCAN_SLOT_KEEP)
-                    + store.kv_delete_prefix_older("profile-slot:", now - SCAN_SLOT_KEEP)
-                    + prune_slack(engine.cfg, store, now)
-                )
+                removed, kv = housekeeping(engine, now)
                 log.info("housekeeping: %s expired artifacts, %s stale kv keys removed", removed, kv)
                 last_cleanup = now
         except Exception:
@@ -303,7 +316,9 @@ def collector_run(engine: Engine) -> None:
                 log.info("event collector idle: %s", why)
             elif not started:
                 log.info("event collector starting: %s", why)
-                c = EventCollector(engine.store, engine.cfg.cluster, engine.cfg.exclude_namespaces)
+                c = EventCollector(
+                    engine.store, engine.cfg.cluster, lambda ns: engine.cfg.namespace_excluded(ns)
+                )
                 for target, name in ((c.run_events, "events"), (c.run_pods, "pods")):
                     threading.Thread(target=target, args=(STOP.is_set,), daemon=True, name=name).start()
                 started = True

@@ -224,7 +224,10 @@ def cmd_verify_rules(args: argparse.Namespace) -> int:
         print("no deploy_impact:* series yet (rules not loaded?)", file=sys.stderr)
         return 1
     now = datetime.fromtimestamp(evals[0].value, UTC)  # instant of the last rule evaluation
-    sel = Q.ns_selector(args.namespace or ["*"], [] if args.namespace else cfg.exclude_namespaces)
+    # an explicit plain name may be an excluded one (checking our own rules there is fine); a glob keeps the
+    # config's exclusions so it cannot widen the scope past them
+    globbed = not args.namespace or any(c in n for n in args.namespace for c in "*?")
+    sel = Q.ns_selector(args.namespace or ["*"], cfg.exclude_namespaces if globbed else [])
     rows, worst = [], 0.0
     for name, (raw_q, rec_q) in Q.rule_equivalence(sel).items():
         raw = {(s.labels.get("namespace"), s.labels.get("deployment")): s.value for s in m.query(raw_q, now)}

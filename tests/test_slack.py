@@ -330,3 +330,20 @@ def test_a_failed_follow_up_does_not_become_the_threads_latest_answer(world):
     _reply(w, "Ev2", "and now?")
     latest = max(_follow_ups(w["store"]), key=lambda j: j.created_at)
     assert latest.spec["follow_up"]["parent_job_id"] == w["root"].id  # the last real answer
+
+
+def test_ids_in_the_brief_are_not_evidence():
+    brief = {"job_id": "0ef39baf-4321-4b8f-8b93-0b977b2f6a47", "parent_job_id": "99c936d6-4321-0000-0000-000000000000",
+             "prompt_version": "3", "facts": {"working_set_mib": 300}, "summary": "memory up 25%"}  # fmt: skip
+    numbers, _ = brief_backing(brief)
+    assert 4321.0 not in numbers and 300.0 in numbers and 25.0 in numbers
+
+
+def test_alert_labels_image_tags_and_pod_hashes_are_not_evidence():
+    brief = {"summary": "regression after demo/podinfo:v4.3.0-82de960", "links": {},
+             "facts": {"labels": {"pod": "podinfo-5866f5c9d-x2k"}, "alertmanager_fingerprint": "4321abcd",
+                       "alert_summary": "working set at 98.9% of the limit, 256Mi",
+                       "note": "pod podinfo-7997ccfcdc-q6c7k restarted 7 times"}}  # fmt: skip
+    numbers, _ = brief_backing(brief)
+    assert not {5866.0, 82.0, 4321.0, 7997.0} & set(numbers)
+    assert {98.9, 256.0, 7.0} <= set(numbers)

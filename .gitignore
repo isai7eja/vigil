@@ -15,3 +15,6 @@ dev/gitops/
 # real investigation runs (transcripts, cluster output): summarized in docs/TESTING-REPORT.md, not committed
 artifacts/_published/
 artifacts/*/*/*/investigations/????????-????-????-????-????????????/
+
+# Local secrets (Slack test workspace tokens): never committed, never in an image
+local-secrets.yaml

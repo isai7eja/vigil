@@ -59,8 +59,15 @@ class K8sClusterView:
 
         try:
             ri = rollout_info(namespace, name)
-        except (ApiException, LookupError):
+        except LookupError:
             return None
+        except ApiException as e:
+            if e.status == 404:
+                return None
+            # 403 (RBAC), 5xx, outages: not "deleted". Raising lets the job retry with backoff instead of
+            # giving up on a Deployment that still exists.
+            log.warning("reading deployment %s/%s failed: HTTP %s", namespace, name, e.status)
+            raise
         return ClusterDeployment(
             ri.new_image, ri.old_image, ri.started_at, ri.completed_at, ri.complete, ri.annotations
         )
@@ -103,7 +110,7 @@ class Engine:
         return self._cfg.get() if isinstance(self._cfg, ConfigHolder) else self._cfg
 
     def excluded(self, ns: str) -> bool:
-        return ns in self.cfg.exclude_namespaces
+        return self.cfg.namespace_excluded(ns)
 
     # ================= intake =================
 
@@ -144,6 +151,8 @@ class Engine:
         if old_image is None:
             old_image = prev_image if prev_image != new_image else (live.old_image if live else None)
         if prev_image == new_image and source == "poller":
+            # refresh the key's age: only Deployments that are gone stop being seen (and expire)
+            self.store.kv_set(seen_key, seen)
             return "unchanged", None
 
         # Rollback / supersede of active reviews for this deployment. Either way the new image gets its own
@@ -349,10 +358,28 @@ class Engine:
             raise ValueError(f"deploy_review job {job.id} lacks namespace/deployment/new_image")
         live = self.cluster.deployment(job.namespace, job.deployment)
         if job.state == "waiting_for_rollout":
-            if live is None:
+            if live is None:  # not created yet, or deleted (app offboarded): give up like a stuck rollout
+                if now - (job.sync_at or job.created_at) > ROLLOUT_GIVE_UP:
+                    log.info(
+                        "job %s %s/%s gave up: deployment not found", job.id, job.namespace, job.deployment
+                    )
+                    return self.store.save(
+                        job,
+                        state="insufficient_data",
+                        verdict="insufficient_data",
+                        finished_at=now,
+                        next_run_at=None,
+                        error="deployment not found (deleted?)",
+                    )
                 return self.store.save(job, next_run_at=now + ROLLOUT_POLL)
             if live.image != job.new_image:
                 if now - (job.sync_at or job.created_at) > ROLLOUT_GIVE_UP:
+                    log.info(
+                        "job %s %s/%s gave up: new image never rolled out",
+                        job.id,
+                        job.namespace,
+                        job.deployment,
+                    )
                     return self.store.save(
                         job,
                         state="insufficient_data",

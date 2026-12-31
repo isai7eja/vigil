@@ -5,3 +5,4 @@ tests
 .git
 .claude
 **/__pycache__
+local-secrets.yaml

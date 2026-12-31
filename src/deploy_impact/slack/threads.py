@@ -31,7 +31,7 @@ log = logging.getLogger(__name__)
 Outcome = Literal[
     "follow_up_queued", "feedback_recorded", "duplicate", "ignored", "limit_reached", "no_change"
 ]
-PREFIXES = ("slack-message:", "slack-thread:", "slack-follow-ups:")
+PREFIXES = ("slack-message:", "slack-thread:", "slack-follow-ups:", "feedback:")
 SKIN_TONE = re.compile(r"::skin-tone-\d$")
 # Slack escapes exactly these three in message text; undone here so the Block Kit escaper sees plain text
 SLACK_ENTITIES = (("&lt;", "<"), ("&gt;", ">"), ("&amp;", "&"))
@@ -145,7 +145,8 @@ def feedback_of(store: Store, fingerprint: str) -> dict[str, int] | None:
 
 
 def prune(cfg: Config, store: Store, now: datetime) -> int:
-    """Housekeeping: forget handled event ids after `slack.event_keep_s`, thread maps with the investigations."""
+    """Housekeeping: forget handled event ids after `slack.event_keep_s`; thread maps and votes once untouched
+    for as long as investigations are kept."""
     days = RetentionDays(**cfg.artifacts.retention_days).investigations
     n = store.kv_delete_prefix_older("slack-event:", now - timedelta(seconds=cfg.slack.event_keep_s))
     return n + sum(store.kv_delete_prefix_older(p, now - timedelta(days=days)) for p in PREFIXES)

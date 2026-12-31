@@ -63,6 +63,14 @@ All code is on branch `feature/autonomous-run`, pushed to `isai7eja/vigil`. Noth
   by design), a real Slack app (needs a bot token, signing secret and a public URL).
 - **New explainer docs**: `README.md`, `docs/EXPLAINING-IT.md`, `docs/ARCHITECTURE.md`, `docs/FAILURE-MODES.md`,
   plus READMEs on the `gitops` and `demo-src` branches.
+- **Citable brief numbers narrowed**: only the detector's `summary`, `facts` and `links` in a brief can back a
+  finding. Before, the whole brief counted, including random job ids, which could back an invented number.
+  All real runs re-validated with the same results.
+- **Slack test workspace**: you lifted the "no real Slack" rule for one throwaway workspace (app `vigil`). Its
+  credentials are in `local-secrets.yaml` (git- and docker-ignored, mode 600) and in the kind Secret
+  `deploy-impact-slack`, never in git. The real poster and the Socket Mode bridge wait for the `xapp-` token and a channel.
+- **Onboarding/offboarding**: `docs/ONBOARDING-AND-OFFBOARDING.md`. Exclusion now also stops alert-driven
+  investigations, and namespace globs work everywhere.
 - **Code style**: following your note, code, tests and config no longer contain plan, phase or decision numbers.
   Those live only in `docs/`. The rule is now in `CLAUDE.md`.
 - **Agent cost so far**: two real investigations, $0.0148 and $0.0216 (haiku), plus a $0.0007 CLI smoke test.

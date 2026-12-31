@@ -13,8 +13,9 @@ and **context** (which commits, which events, what changed).
 > 1. [`docs/EXPLAINING-IT.md`](docs/EXPLAINING-IT.md): the 2-minute and 10-minute explanations, plus the questions people will ask.
 > 2. [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md): components, data flows, state machines, security model, with diagrams.
 > 3. [`docs/FAILURE-MODES.md`](docs/FAILURE-MODES.md): where it breaks, how it notices, and what it does then.
-> 4. [`docs/DECISIONS-FOR-REVIEW.md`](docs/DECISIONS-FOR-REVIEW.md): every choice made without you, with links to `docs/decisions/`.
-> 5. [`docs/TESTING-REPORT.md`](docs/TESTING-REPORT.md): how each piece was tested, automated and live on kind.
+> 4. [`docs/ONBOARDING-AND-OFFBOARDING.md`](docs/ONBOARDING-AND-OFFBOARDING.md): which apps it watches, how a team or cluster joins, what happens when one leaves.
+> 5. [`docs/DECISIONS-FOR-REVIEW.md`](docs/DECISIONS-FOR-REVIEW.md): every choice made without you, with links to `docs/decisions/`.
+> 6. [`docs/TESTING-REPORT.md`](docs/TESTING-REPORT.md): how each piece was tested, automated and live on kind.
 
 ## Branches of this repository (github.com/isai7eja/vigil)
 
@@ -58,7 +59,7 @@ plan.md                 the plan this was built from (Rev 3.1)
 
 ```bash
 uv sync
-uv run pytest -q && uv run mypy && uv run ruff check .        # 279 tests, strict typing, lint
+uv run pytest -q && uv run mypy && uv run ruff check .        # 312 tests, strict typing, lint
 
 # Local cluster (kind + kube-prometheus-stack + Argo CD), all commands use ./dev/kubeconfig-kind
 export KUBECONFIG=$PWD/dev/kubeconfig-kind

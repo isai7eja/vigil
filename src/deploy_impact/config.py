@@ -5,6 +5,7 @@ from __future__ import annotations
 import os
 import re
 import threading
+from fnmatch import fnmatchcase
 from pathlib import Path
 from typing import Any, Literal
 
@@ -150,9 +151,23 @@ class DeployReviewCfg(Strict):
         return [parse_duration(c) for c in cps], mr
 
 
+NAMESPACE_PATTERN = re.compile(r"^[a-z0-9*?]([a-z0-9.*?-]*[a-z0-9*?])?$")  # DNS-1123 name with `*` / `?`
+
+
+def _namespace_patterns(values: list[str]) -> list[str]:
+    """Namespace names or `*`/`?` globs only: `[`, `]` and `!` would mean different things in fnmatch and
+    PromQL, so they are refused rather than silently scoping one side differently."""
+    bad = [v for v in values if not NAMESPACE_PATTERN.match(v)]
+    if bad:
+        raise ValueError(f"not a namespace name or */? glob: {bad}")
+    return values
+
+
 class Scope(Strict):
     namespaces: list[str] = Field(default_factory=lambda: ["*"])
     deployments: list[str] | None = None
+
+    _check_namespaces = field_validator("namespaces")(_namespace_patterns)
 
 
 class PeriodicReportCfg(Strict):
@@ -219,6 +234,8 @@ class DefaultsCfg(Strict):
 
     exclude_namespaces: list[str] = Field(default_factory=list)
     slack_channel: str = ""
+
+    _check_exclude = field_validator("exclude_namespaces")(_namespace_patterns)
     namespace_slack_channels: dict[str, str] = Field(default_factory=dict)
 
 
@@ -415,6 +432,10 @@ class Config(Strict):
     @property
     def exclude_namespaces(self) -> list[str]:
         return self.defaults.exclude_namespaces
+
+    def namespace_excluded(self, namespace: str) -> bool:
+        """`exclude_namespaces` entries are names or globs (`team-*`); the same rule everywhere, PromQL included."""
+        return any(fnmatchcase(namespace, x) for x in self.exclude_namespaces)
 
     def report(self, name: str) -> PeriodicReportCfg:
         for r in self.reports:

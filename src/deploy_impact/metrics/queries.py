@@ -30,6 +30,11 @@ def rx(value: str) -> str:
     return re.escape(value).replace("\\", "\\\\")
 
 
+def glob_rx(pattern: str) -> str:
+    """A namespace name or glob (`*`, `?`) as a PromQL regex body, matching like fnmatch does."""
+    return rx(pattern).replace("\\\\*", ".*").replace("\\\\?", ".")
+
+
 def pods_regex(pods: list[str]) -> str:
     return "^(" + "|".join(rx(p) for p in sorted(pods)) + ")$"
 
@@ -192,11 +197,17 @@ def traffic(template: str, ns: str, deployment: str, service: str, pods: str, ra
 
 
 def ns_selector(namespaces: list[str], exclude: list[str]) -> str:
+    """Namespace matchers for a scope: names or `*`/`?` globs to include (`["*"]` = all), then excludes.
+
+    Every series these selectors are used on (container, kube-state-metrics, `deploy_impact:*`) carries a
+    namespace label. An include list that is or contains an all-`*` pattern means "all", so it can never turn
+    into a regex that also matches an empty namespace; with nothing else to say, `namespace!=""` is the scope.
+    """
     parts = []
-    if namespaces and namespaces != ["*"]:
-        parts.append(f'namespace=~"^({"|".join(rx(n) for n in namespaces)})$"')
+    if namespaces and not any(set(n) == {"*"} for n in namespaces):
+        parts.append(f'namespace=~"^({"|".join(glob_rx(n) for n in namespaces)})$"')
     if exclude:
-        parts.append(f'namespace!~"^({"|".join(rx(n) for n in exclude)})$"')
+        parts.append(f'namespace!~"^({"|".join(glob_rx(n) for n in exclude)})$"')
     return ", ".join(parts) or 'namespace!=""'
 
 

@@ -230,10 +230,38 @@ def validate_findings(
 
 
 # A human's question, earlier findings and feedback are context: the agent must re-check them with tools.
-UNCITABLE_BRIEF_KEYS = {"follow_up", "feedback"}
+# What the detector measured and linked. Everything else in a brief is not evidence: ids (random UUIDs whose
+# digit runs would otherwise "back" arbitrary numbers), prompt version, task text, playbook list, and the
+# human-written follow_up / feedback context.
+CITABLE_BRIEF_KEYS = ("summary", "facts", "links")
+# Inside those, identifiers still look like numbers: alert labels (pod names with template hashes),
+# fingerprints, image tags. Such keys are skipped, and id-like words dropped from text.
+ID_KEYS = frozenset({"labels", "alertmanager_fingerprint", "fingerprint", "image", "old_image", "new_image", "pod",
+                     "pods"})  # fmt: skip
+ID_SEPARATORS = "-:/@"
+
+
+def _is_id_word(word: str) -> bool:
+    """`podinfo-7997ccfcdc-q6c7k`, `v4.3.0-82de960`, `demo/podinfo:v2`: letters and digits joined by a separator.
+    Plain measurements (`256Mi`, `-12%`, `98.9`) have no separator between letters and digits."""
+    return (
+        any(c in word for c in ID_SEPARATORS)
+        and any(c.isalpha() for c in word)
+        and any(c.isdigit() for c in word)
+    )
+
+
+def _without_ids(obj: object) -> object:
+    if isinstance(obj, dict):
+        return {k: _without_ids(v) for k, v in obj.items() if k not in ID_KEYS}
+    if isinstance(obj, list | tuple):
+        return [_without_ids(v) for v in obj]
+    if isinstance(obj, str):
+        return " ".join(w for w in obj.split() if not _is_id_word(w))
+    return obj
 
 
 def brief_backing(brief: dict[str, object]) -> tuple[list[float], list[str]]:
     """Numbers and links the brief's detector facts contain (citable without a tool call)."""
-    citable = {k: v for k, v in brief.items() if k not in UNCITABLE_BRIEF_KEYS}
-    return numbers_in(citable), links_in(citable)
+    citable = {k: brief[k] for k in CITABLE_BRIEF_KEYS if k in brief}
+    return numbers_in(_without_ids(citable)), links_in(citable)

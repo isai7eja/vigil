@@ -77,19 +77,24 @@ def _ts(*vals: datetime | None) -> datetime:
 
 
 class EventCollector:
-    def __init__(self, store: Store, cluster: str, exclude_namespaces: list[str] | None = None):
+    def __init__(self, store: Store, cluster: str, excluded: Callable[[str], bool] | None = None):
+        """`excluded(namespace)` is asked on every event (normally `lambda ns: engine.cfg.namespace_excluded(ns)`),
+        so a config hot-reload takes effect without restarting the watch."""
         self.store, self.cluster = store, cluster
-        self.exclude = set(exclude_namespaces or [])
+        self.excluded = excluded or (lambda _ns: False)
         self.core = client.CoreV1Api()
         self.owners = OwnerResolver()
 
     # ----- events -----
 
+    def _excluded(self, ns: str | None) -> bool:
+        return ns is not None and self.excluded(ns)
+
     def handle_event(self, ev: CoreV1Event) -> None:
         if ev.reason not in KEEP_REASONS:
             return
         ns = ev.involved_object.namespace or ev.metadata.namespace
-        if ns in self.exclude:
+        if self._excluded(ns):
             return
         dep = None
         if ev.involved_object.kind == "Pod" and ns and ev.involved_object.name:
@@ -118,7 +123,7 @@ class EventCollector:
         if meta is None:
             return
         ns = meta.namespace
-        if ns in self.exclude:
+        if self._excluded(ns):
             return
         for cs in (pod.status.container_statuses or []) if pod.status else []:
             term = cs.last_state.terminated if cs.last_state else None

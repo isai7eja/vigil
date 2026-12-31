@@ -21,6 +21,8 @@ The general rules behind all of it:
 | The same deploy is reported 3 times (sync webhook, healthy webhook, poller, CI) | duplicate jobs | dedupe key `(cluster, ns, deployment, new_image)` and a **partial unique index** on active jobs. A race between replicas loses at the database. | unit + live |
 | Argo resends notifications when a subscription is added | a burst of old events | treated as a normal deploy event, deduped | live |
 | Rollout never finishes (bad image, stuck pods) | job sits in `waiting_for_rollout` | gives up after 1 h → `insufficient_data` | unit |
+| The Deployment is deleted while its review waits for the rollout | job would poll forever | gives up after 1 h → `insufficient_data`, "deployment not found (deleted?)" | unit |
+| An alert arrives for an excluded namespace or an app annotated `exclude` | an investigation for something we were told to ignore | the dispatcher drops it (`excluded` / `not_enabled`) | unit |
 | Several versions shipped minutes apart (deploy train) | each review superseded before it has data | ≥ 2 superseded in a row → one `batch_review` of the whole train | unit + live (4.0.0 → 4.3.0) |
 | Someone rolls back | new image disappears | `rolled_back`, partial results kept, no review of the rollback itself | live |
 | Kubernetes Events expire (~1 h) before anyone looks | the agent or report finds no events | the collector stores them in Postgres for 30 days | unit + live |
@@ -73,7 +75,8 @@ The general rules behind all of it:
 | Worker dies during an agent run | job stuck | the claim counted as an attempt; after 3 → `failed`; requeue waits `retry_backoff_s` | unit |
 | **Agent invents a number** | a wrong number in Slack | validator: each finding cites evidence ids from *this* run; each number must match recorded evidence within 1 % (unit-aware); unbacked numbers in the claim text drop the finding | unit + offline re-check of real runs |
 | Agent "launders" a number (writes it in a note, a script or a PromQL literal, then cites it) | fabricated but "backed" | notes, ad-hoc scripts and PromQL with arbitrary literals are not citable evidence | unit |
-| A person writes a number in a Slack question | the agent cites the human's number as fact | `follow_up` and `feedback` brief keys are not citable | unit |
+| A person writes a number in a Slack question | the agent cites the human's number as fact | only the detector's `summary`, `facts` and `links` in a brief are citable; the question, feedback and ids are not | unit |
+| A random job id in the brief contains digits close to an invented number | the invented number "passes" (found as a flaky test) | ids are never evidence: the allowlist above | unit |
 | Agent tries to change the cluster | outage caused by the tool | the identity has no write verbs; the self-check runs at every start (`SelfSubjectRulesReview`) and refuses to run if any write, secret, exec or impersonate permission exists | unit + live (403 on get secrets, patch, delete) |
 | Agent identity token expired (laptop: 2 h) | tool calls fail | self-check fails → investigator exits (code 2) or the job is `rejected`; re-create with `dev/agent-kubeconfig.sh` | live |
 | No agent runtime installed (no `claude` CLI, no API key) | jobs fail one by one | the investigator idles **without claiming**, so jobs stay `queued` for when a runtime exists | unit + live (in-cluster) |

@@ -305,7 +305,7 @@ class PeriodicReporter:
     def _in_report(self, namespace: str | None, ctx: _Ctx) -> bool:
         """Python twin of the report's namespace selector (patterns, then excludes)."""
         ns = namespace or ""
-        if any(fnmatchcase(ns, x) for x in self.cfg.exclude_namespaces):
+        if self.cfg.namespace_excluded(ns):
             return False
         return any(fnmatchcase(ns, x) for x in ctx["namespaces"])
 
