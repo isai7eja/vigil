@@ -2,11 +2,15 @@
 
 from __future__ import annotations
 
+import json
 from collections import defaultdict
 from datetime import datetime, timedelta
+from fnmatch import fnmatchcase
 from typing import Any, NotRequired, Protocol, TypedDict
 
+from deploy_impact.artifacts.store import ArtifactStore
 from deploy_impact.config import Config, fmt_duration, parse_duration
+from deploy_impact.detector.dispatch import digest_key
 from deploy_impact.detector.rightsizing import RollingWindow, rolling_window
 from deploy_impact.events.source import CollectorEventSource, EventSource
 from deploy_impact.metrics import queries as Q
@@ -24,6 +28,7 @@ Section = dict[str, Any]  # one report section (JSON blob)
 
 class _Ctx(TypedDict):
     sel: str
+    namespaces: list[str]
     window_s: int
     now: datetime
     start: datetime
@@ -39,6 +44,9 @@ class ReportStore(Protocol):
     ) -> list[dict[str, Any]]: ...
     def current_version_since(self, scope: Scope) -> datetime | None: ...
     def deploy_jobs(self, scope: Scope, limit: int = 50) -> list[Any]: ...
+    def investigations_between(
+        self, scope: Scope, start: datetime, end: datetime
+    ) -> list[dict[str, Any]]: ...
 
 
 def _key(s: Sample) -> DepKey:
@@ -52,8 +60,9 @@ class PeriodicReporter:
         metrics: MetricsSource,
         store: ReportStore | None,
         events: EventSource | None = None,
+        artifacts: ArtifactStore | None = None,
     ):
-        self.cfg, self.m, self.store = cfg, metrics, store
+        self.cfg, self.m, self.store, self.artifacts = cfg, metrics, store, artifacts
         self.events: EventSource | None = events or (CollectorEventSource(store) if store else None)
         # Report rows are already limited to the report's namespaces by the PromQL selector; store lookups are
         # cluster-scoped and only joined onto those rows.
@@ -83,7 +92,7 @@ class PeriodicReporter:
         ]
         sel = Q.ns_selector(namespaces, self.cfg.exclude_namespaces)
         start = now - timedelta(seconds=window_s)
-        ctx: _Ctx = {"sel": sel, "window_s": window_s, "now": now, "start": start}
+        ctx: _Ctx = {"sel": sel, "namespaces": namespaces, "window_s": window_s, "now": now, "start": start}
         sections: list[Section] = []
         for c in checks:
             fn = getattr(self, f"check_{c}")
@@ -289,6 +298,84 @@ class PeriodicReporter:
                 {"key": "restarts", "title": "Restarts"},
                 {"key": "oom_kills", "title": "OOMKills (events)"},
                 {"key": "evictions", "title": "Evictions (events)"},
+            ],
+            "rows": rows,
+        }
+
+    def _in_report(self, namespace: str | None, ctx: _Ctx) -> bool:
+        """Python twin of the report's namespace selector (patterns, then excludes)."""
+        ns = namespace or ""
+        if any(fnmatchcase(ns, x) for x in self.cfg.exclude_namespaces):
+            return False
+        return any(fnmatchcase(ns, x) for x in ctx["namespaces"])
+
+    def check_info_flags_digest(self, ctx: _Ctx) -> Section:
+        """Low-severity flags that were collected instead of investigated, grouped per app and problem."""
+        groups: dict[tuple[str, str, str], Row] = {}
+        day, last = ctx["start"].date(), ctx["now"].date()
+        while self.artifacts is not None and day <= last:
+            key = digest_key(datetime(day.year, day.month, day.day))
+            for ref in sorted(self.artifacts.list(self._cluster, "investigations", key)):
+                f = json.loads(self.artifacts.read_bytes(ref))
+                seen = datetime.fromisoformat(str(f["observed_at"]))
+                sc = f.get("scope") or {}
+                if not (ctx["start"] <= seen <= ctx["now"]) or not self._in_report(sc.get("namespace"), ctx):
+                    continue
+                app = "/".join(p for p in (sc.get("namespace"), sc.get("app")) if p) or "cluster"
+                g = groups.setdefault((app, str(f["family"]), str(f["metric"])), {
+                    "app": app, "family": f["family"], "signal": f["metric"], "count": 0,
+                    "first_seen": seen.isoformat(), "last_seen": seen.isoformat(), "latest": f.get("summary"),
+                })  # fmt: skip
+                g["count"] += 1
+                g["first_seen"] = min(g["first_seen"], seen.isoformat())
+                if seen.isoformat() >= g["last_seen"]:
+                    g["last_seen"], g["latest"] = seen.isoformat(), f.get("summary")
+            day += timedelta(days=1)
+        rows = sorted(groups.values(), key=lambda r: (-r["count"], r["app"]))
+        return {
+            "id": "info_flags_digest",
+            "title": "Low-severity signals (collected, not investigated)",
+            "summary": None if rows else "No low-severity signals in this window.",
+            "columns": [
+                {"key": "app", "title": "App"},
+                {"key": "family", "title": "Family"},
+                {"key": "signal", "title": "Signal"},
+                {"key": "count", "title": "Times"},
+                {"key": "first_seen", "title": "First"},
+                {"key": "last_seen", "title": "Last"},
+                {"key": "latest", "title": "Latest"},
+            ],
+            "rows": rows,
+        }
+
+    def check_investigations_summary(self, ctx: _Ctx) -> Section:
+        """Investigations started in the window: outcome, runs and agent cost."""
+        rows = [
+            r
+            for r in (
+                self.store.investigations_between(self._cluster, ctx["start"], ctx["now"])
+                if self.store
+                else []
+            )
+            if self._in_report(r["namespace"], ctx)
+        ]
+        total = round(sum(r["cost_usd"] for r in rows), 4)
+        return {
+            "id": "investigations_summary",
+            "title": "Investigations",
+            "summary": f"{len(rows)} investigations, agent cost {total} USD."
+            if rows
+            else "No investigations.",
+            "total_cost_usd": total,
+            "columns": [
+                {"key": "app", "title": "App"},
+                {"key": "trigger", "title": "Trigger"},
+                {"key": "severity", "title": "Severity"},
+                {"key": "state", "title": "State"},
+                {"key": "runs", "title": "Runs"},
+                {"key": "cost_usd", "title": "Cost (USD)"},
+                {"key": "follow_up", "title": "Follow-up"},
+                {"key": "created_at", "title": "Started"},
             ],
             "rows": rows,
         }

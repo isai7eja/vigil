@@ -477,7 +477,7 @@ class Engine:
         job = self.store.save(job, release=False, state="running")
         spec = job.spec
         window_s = parse_duration(spec["window"])
-        rep = PeriodicReporter(cfg, self.metrics, self.store, self.events).run(
+        rep = PeriodicReporter(cfg, self.metrics, self.store, self.events, self.artifacts).run(
             name=spec["name"],
             namespaces=spec.get("scope", {}).get("namespaces", ["*"]),
             window_s=window_s,

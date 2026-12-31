@@ -522,6 +522,28 @@ class Store:
                 for j in s.scalars(q)
             ]
 
+    def investigations_between(self, scope: Scope, start: datetime, end: datetime) -> list[dict[str, Any]]:
+        """Investigations created in [start, end] in `scope`, oldest first, with their outcome and total cost."""
+        with self.Session() as s:
+            q = select(Job).where(Job.type == "investigation", Job.created_at >= start, Job.created_at <= end)
+            q = _job_scope(q, scope).order_by(Job.created_at)
+            rows = []
+            for j in s.scalars(q):
+                flag = (j.spec or {}).get("flag") or {}
+                rows.append({
+                    "app": f"{j.namespace}/{j.app}" if j.app else (j.namespace or "cluster"),
+                    "namespace": j.namespace,
+                    "trigger": flag.get("trigger"),
+                    "severity": flag.get("severity", "warning"),
+                    "state": j.state,
+                    "runs": len(j.results or []),
+                    "cost_usd": round(sum(float(r.get("cost_usd") or 0) for r in j.results or []), 4),
+                    "follow_up": bool((j.spec or {}).get("follow_up")),
+                    "created_at": j.created_at.isoformat(),
+                    "job_id": j.id,
+                })  # fmt: skip
+            return rows
+
     def current_version_since(self, scope: Scope) -> datetime | None:
         j = self.latest_deploy_job(scope)
         if j and j.state != "rolled_back":

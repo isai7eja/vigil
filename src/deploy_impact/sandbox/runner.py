@@ -157,7 +157,8 @@ def k8s_server_of(kubeconfig: str | None) -> str | None:
     """API server URL from a kubeconfig (for the network allowlist); in-cluster: the service env vars."""
     if not kubeconfig:
         host = os.environ.get("KUBERNETES_SERVICE_HOST")
-        return f"https://{host}" if host else None
+        port = os.environ.get("KUBERNETES_SERVICE_PORT", "443")
+        return f"https://{host}:{port}" if host else None
     import yaml
 
     doc = yaml.safe_load(Path(kubeconfig).read_text())

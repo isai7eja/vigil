@@ -24,6 +24,8 @@ DEPLOY_CHECKS = {
     "restarts_oom",
 }
 PERIODIC_CHECKS = {
+    "info_flags_digest",
+    "investigations_summary",
     "utilization_vs_requests",
     "growth_trend",
     "storage_fill_forecast",

@@ -1,0 +1,76 @@
+# Investigation worker. Its pod runs as `deploy-impact-agent`, so the agent's tools, kubectl and sandbox
+# scripts only ever hold the read-only agent identity; the service's own ServiceAccount is never present.
+# The token is a projected, audience-bound, 1h token that the kubelet rotates (no long-lived Secret).
+# It claims nothing while its runner cannot run here (no API key / CLI in the image); it still runs the
+# identity self-check at start and logs the result.
+apiVersion: apps/v1
+kind: Deployment
+metadata: { name: deploy-impact-investigator, namespace: deploy-impact, labels: { app: deploy-impact-investigator } }
+spec:
+  replicas: 1
+  strategy: { type: Recreate }
+  selector: { matchLabels: { app: deploy-impact-investigator } }
+  template:
+    metadata: { labels: { app: deploy-impact-investigator } }
+    spec:
+      serviceAccountName: deploy-impact-agent
+      automountServiceAccountToken: false   # mounted explicitly below with a short expiry
+      priorityClassName: deploy-impact-high
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 10001
+        runAsGroup: 10001
+        fsGroup: 10001
+        seccompProfile: { type: RuntimeDefault }
+      containers:
+        - name: investigator
+          image: deploy-impact:IMAGE_TAG
+          imagePullPolicy: Never
+          args: [--config, /config/tasks.kind.yaml, investigate, --poll-s, "30"]
+          envFrom: [{ secretRef: { name: deploy-impact-db } }]
+          env:
+            - { name: LOG_LEVEL, value: INFO }
+            - { name: HOME, value: /tmp }
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities: { drop: [ALL] }
+          resources: { requests: { cpu: 20m, memory: 128Mi }, limits: { memory: 512Mi } }
+          volumeMounts:
+            - { name: config, mountPath: /config, readOnly: true }
+            - { name: artifacts, mountPath: /artifacts }
+            - { name: tmp, mountPath: /tmp }   # sandbox runs and per-run temp files
+            - { name: agent-token, mountPath: /var/run/secrets/kubernetes.io/serviceaccount, readOnly: true }
+      volumes:
+        - { name: config, configMap: { name: deploy-impact-config } }
+        - { name: artifacts, persistentVolumeClaim: { claimName: deploy-impact-artifacts } }
+        - { name: tmp, emptyDir: { sizeLimit: 512Mi } }
+        - name: agent-token
+          projected:
+            sources:
+              - serviceAccountToken: { path: token, expirationSeconds: 3600 }
+              - configMap: { name: kube-root-ca.crt, items: [{ key: ca.crt, path: ca.crt }] }
+              - downwardAPI: { items: [{ path: namespace, fieldRef: { fieldPath: metadata.namespace } }] }
+---
+# The investigator accepts no connections and reaches only what its tools need. Port 443/6443 to any address
+# covers the API server (post-DNAT node address), GitHub and the model API; everything else in the cluster
+# (other apps' services, the service's intake) is unreachable from agent code.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata: { name: deploy-impact-investigator, namespace: deploy-impact }
+spec:
+  podSelector: { matchLabels: { app: deploy-impact-investigator } }
+  policyTypes: [Ingress, Egress]
+  ingress: []
+  egress:
+    - to: [{ namespaceSelector: {}, podSelector: { matchLabels: { k8s-app: kube-dns } } }]
+      ports: [{ port: 53, protocol: UDP }, { port: 53, protocol: TCP }]
+    - to: [{ podSelector: { matchLabels: { app: postgres } } }]
+      ports: [{ port: 5432 }]
+    - to: [{ podSelector: { matchLabels: { app: deploy-impact-node-inspector } } }]
+      ports: [{ port: 9102 }]
+    - to:
+        - namespaceSelector: { matchLabels: { kubernetes.io/metadata.name: monitoring } }
+          podSelector: { matchLabels: { app.kubernetes.io/name: prometheus } }
+      ports: [{ port: 9090 }]
+    - ports: [{ port: 443 }, { port: 6443 }]

@@ -51,7 +51,8 @@ spec:
         - { name: varlog, hostPath: { path: /var/log, type: Directory } }
         - { name: osrelease, hostPath: { path: /etc/os-release, type: File } }
 ---
-# Only the tool server (deploy-impact pods) and the sandbox may call the inspector.
+# Only the agent's tools may call the inspector: the investigator pod (tool server + sandbox), and the
+# service pods for the laptop topology's port-forward checks.
 apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy
 metadata: { name: deploy-impact-node-inspector, namespace: deploy-impact }
@@ -61,6 +62,6 @@ spec:
   ingress:
     - from:
         - podSelector: { matchLabels: { app: deploy-impact } }
-        - podSelector: { matchLabels: { app: deploy-impact-sandbox } }
+        - podSelector: { matchLabels: { app: deploy-impact-investigator } }
       ports: [{ port: 9102 }]
   egress: []

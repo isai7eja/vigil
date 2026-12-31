@@ -187,6 +187,8 @@ def run_kubectl(
         out, code = p.stdout + p.stderr, p.returncode
     except subprocess.TimeoutExpired as e:
         out, code = (e.stdout or b"") + f"\n[timed out after {timeout_s}s]".encode(), 124
+    except FileNotFoundError:
+        out, code = f"{binary} is not installed in this environment".encode(), 127
     text = redact(out.decode(errors="replace"))  # before truncation: a cut key must not escape redaction
     truncated = len(text.encode()) > max_output_bytes
     if truncated:

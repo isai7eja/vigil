@@ -67,6 +67,12 @@ reports:
     checks: [utilization_vs_requests, growth_trend, storage_fill_forecast, restarts_oom,
              deploy_verdicts_summary, top_waste]
     publish: [slack]
+  - name: daily-digest
+    schedule: "0 9 * * *"
+    scope: { namespaces: ["*"] }
+    window: 24h
+    checks: [investigations_summary, info_flags_digest]
+    publish: [slack, file]
   - name: weekly-right-sizing
     schedule: "0 8 * * 1"
     scope: { namespaces: ["*"] }

@@ -39,6 +39,16 @@ def agent_kubeconfig(configured: str | None) -> str | None:
     )
 
 
+def agent_api_client(kubeconfig: str | None) -> client.ApiClient:
+    """ApiClient for a resolved agent identity (see `agent_kubeconfig`): its kubeconfig, or the pod's SA."""
+    if kubeconfig:
+        api: client.ApiClient = config.new_client_from_config(config_file=kubeconfig)  # type: ignore[no-untyped-call]  # unannotated
+        return api
+    cfg = client.Configuration()
+    config.load_incluster_config(client_configuration=cfg)  # type: ignore[no-untyped-call]  # unannotated
+    return client.ApiClient(cfg)
+
+
 class KubeReader(Protocol):
     """Structured, read-only views the agent tools need (fakes in tests, AgentKubeReader live)."""
 
@@ -58,13 +68,7 @@ class AgentKubeReader:
     """
 
     def __init__(self, kubeconfig: str | None):
-        kubeconfig = agent_kubeconfig(kubeconfig)
-        if kubeconfig:
-            api = config.new_client_from_config(config_file=kubeconfig)  # type: ignore[no-untyped-call]  # unannotated
-        else:
-            cfg = client.Configuration()
-            config.load_incluster_config(client_configuration=cfg)  # type: ignore[no-untyped-call]  # unannotated
-            api = client.ApiClient(cfg)
+        api = agent_api_client(agent_kubeconfig(kubeconfig))
         self.apps = client.AppsV1Api(api)
         self.core = client.CoreV1Api(api)
 

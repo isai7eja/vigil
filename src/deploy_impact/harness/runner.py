@@ -49,6 +49,10 @@ class AgentRunner(Protocol):
 
     name: str
 
+    def unavailable(self) -> str | None:
+        """Why this runner cannot run here (missing binary, key or SDK), or None when it can."""
+        ...
+
     def run(self, brief: dict[str, Any], run_file: Path) -> RunResult: ...
 
 
@@ -76,6 +80,9 @@ class ClaudeCliRunner:
 
     def __init__(self, cfg: Config, config_path: str, binary: str = "claude"):
         self.cfg, self.config_path, self.binary = cfg, config_path, binary
+
+    def unavailable(self) -> str | None:
+        return None if shutil.which(self.binary) else f"`{self.binary}` CLI is not installed"
 
     def argv(self, mcp_config: Path, system_prompt: Path) -> list[str]:
         inv, h = self.cfg.investigations, self.cfg.harness
@@ -175,12 +182,13 @@ class AgentSdkRunner:
     def __init__(self, cfg: Config, config_path: str):
         self.cfg, self.config_path = cfg, config_path
 
+    def unavailable(self) -> str | None:
+        if not os.environ.get("ANTHROPIC_API_KEY"):
+            return "agent_sdk runner needs ANTHROPIC_API_KEY from a Secret (not configured)"
+        return "agent_sdk runner is not wired yet: production key and claude-agent-sdk pending"
+
     def run(self, brief: dict[str, Any], run_file: Path) -> RunResult:
-        reason = (
-            "agent_sdk runner needs ANTHROPIC_API_KEY from a Secret (not configured)"
-            if not os.environ.get("ANTHROPIC_API_KEY")
-            else "agent_sdk runner is not wired yet: production key and claude-agent-sdk pending"
-        )
+        reason = self.unavailable() or "agent_sdk runner failed"
         return RunResult("", 0, 0.0, reason, self.name, self.cfg.harness.model)
 
 

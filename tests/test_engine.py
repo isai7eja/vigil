@@ -153,14 +153,14 @@ def test_cron_materialization_is_restart_safe(cfg, store, cluster):
     t0 = datetime(2026, 12, 31, 8, 0, tzinfo=UTC)
     assert e.materialize_reports(now=t0) == []
     created = e.materialize_reports(now=t0 + timedelta(hours=1, seconds=5))
-    assert [j.report_name for j in created] == ["daily-health"]
+    assert sorted(j.report_name for j in created) == ["daily-digest", "daily-health"]
     assert (
         e.materialize_reports(now=t0 + timedelta(hours=1, seconds=35)) == []
     )  # restart / next tick: no duplicate
     # downtime over several fire times → only the most recent missed run
     created = e.materialize_reports(now=t0 + timedelta(days=5))
     names = sorted(j.report_name for j in created)
-    assert names == ["daily-health", "weekly-right-sizing"]
+    assert names == ["daily-digest", "daily-health", "weekly-right-sizing"]
 
 
 def test_report_retries_then_fails(cfg, store, cluster):

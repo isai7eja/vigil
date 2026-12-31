@@ -19,10 +19,16 @@ from typing import Any, Literal, Protocol
 from deploy_impact.artifacts.store import ArtifactStore
 from deploy_impact.config import Config, parse_duration
 from deploy_impact.detector.flags import Flag
+from deploy_impact.scope import Scope
 
 log = logging.getLogger(__name__)
 Outcome = Literal["accepted", "deduped", "rate_limited", "not_enabled", "digest"]
 DIGEST_JOB = "_digest"
+
+
+def digest_key(day: datetime) -> str:
+    """Artifact key of one day's info flags (cluster scope, kind `investigations`)."""
+    return f"{DIGEST_JOB}/{day.strftime('%Y-%m-%d')}"
 
 
 class KVStore(Protocol):
@@ -67,9 +73,9 @@ class FlagDispatcher:
             log.info("flag %s (%s) recorded; trigger not enabled for investigation", fp, flag.trigger)
             return "not_enabled"
         if flag.severity == "info":
-            if self.artifacts is not None:
-                self.artifacts.write_json(flag.scope, "investigations", f"{DIGEST_JOB}/{now.strftime('%Y-%m-%d')}",
-                                          f"{fp}-{now.strftime('%H%M%S')}.json",
+            if self.artifacts is not None:  # cluster-level: the daily digest report reads one place per day
+                self.artifacts.write_json(Scope(cluster=flag.scope.cluster), "investigations",
+                                          digest_key(now), f"{fp}-{now.strftime('%H%M%S%f')}.json",
                                           flag.model_dump(mode="json") | {"fingerprint": fp})  # fmt: skip
             log.info("flag %s (info) added to the daily digest", fp)
             return "digest"

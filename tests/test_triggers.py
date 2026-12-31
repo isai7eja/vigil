@@ -63,7 +63,7 @@ def test_info_flags_go_to_the_digest_not_to_an_investigation(cfg, tmp_path):
     accepted = []
     d = FlagDispatcher(lambda: cfg, _Mem(), arts, on_accept=lambda f, ref: accepted.append(f))
     assert d.submit(_flag(severity="info"), T(0)) == "digest"
-    assert accepted == [] and arts.list(APP, "investigations", "_digest/2026-12-31")
+    assert accepted == [] and arts.list(Scope(cluster=CLUSTER), "investigations", "_digest/2026-12-31")
 
 
 def test_deduped_flag_and_resolved_alert_join_the_investigation_timeline(cfg, store, cluster, tmp_path):
@@ -125,3 +125,30 @@ class _Mem:
         if new is not None:
             self.d[key] = new
         return new
+
+
+def test_daily_digest_report_groups_info_flags_and_sums_investigation_cost(cfg, store, tmp_path):
+    from deploy_impact.checks.periodic import PeriodicReporter
+    from deploy_impact.publish.narrator import TemplateNarrator
+
+    cfg.cluster = CLUSTER
+    arts = FilesystemArtifactStore(tmp_path / "a")
+    d = FlagDispatcher(lambda: cfg, _Mem(), arts)
+    for minute in (0, 30, 90):
+        d.submit(_flag(severity="info").model_copy(update={"observed_at": T(minute)}), T(minute))
+    other = Flag(trigger="alert", family="cpu", scope=Scope(cluster=CLUSTER, namespace="kube-system", app="dns"),
+                 metric="X", observed_at=T(5), summary="excluded namespace", severity="info")  # fmt: skip
+    d.submit(other, T(5))
+    job = enqueue(store, _flag(severity="critical"), None, T(10))
+    store.save(job, state="published", created_at=T(10), results=[{"cost_usd": 0.0148}, {"cost_usd": 0.0216}])
+    rep = PeriodicReporter(cfg, None, store, events=None, artifacts=arts).run(
+        "daily-digest", ["*"], 86400, T(120), checks=["investigations_summary", "info_flags_digest"]
+    )
+    inv, dig = rep["sections"]
+    assert inv["total_cost_usd"] == 0.0364 and inv["rows"][0]["runs"] == 2
+    assert [(r["app"], r["count"]) for r in dig["rows"]] == [("demo/podinfo", 3)]  # kube-system excluded
+    assert (
+        dig["rows"][0]["first_seen"] == T(0).isoformat() and dig["rows"][0]["last_seen"] == T(90).isoformat()
+    )
+    text = TemplateNarrator().narrate(rep, None)
+    assert "demo/podinfo" in text and "0.0364" in text

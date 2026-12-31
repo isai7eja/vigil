@@ -14,6 +14,8 @@ from typing import TYPE_CHECKING, Any
 
 from deploy_impact.config import Config, ConfigError, load_config, parse_duration
 
+log = logging.getLogger(__name__)
+
 if TYPE_CHECKING:
     from deploy_impact.metrics.source import MetricsSource
 
@@ -86,7 +88,14 @@ def cmd_report(args: argparse.Namespace) -> int:
     namespaces = [args.namespace] if args.namespace else (rep_cfg.scope.namespaces if rep_cfg else ["*"])
     window = args.window or (rep_cfg.window if rep_cfg else "24h")
     checks = rep_cfg.checks if rep_cfg else None
-    r = PeriodicReporter(cfg, _metrics(cfg, args), store=None).run(
+    from deploy_impact.artifacts.store import FilesystemArtifactStore
+    from deploy_impact.store.db import Store
+
+    # Store-backed sections (verdicts, investigations, events) need the DB; without it they report nothing.
+    db = os.environ.get("DATABASE_URL")
+    store = Store(db) if db else None
+    artifacts = FilesystemArtifactStore(cfg.artifacts.root)
+    r = PeriodicReporter(cfg, _metrics(cfg, args), store=store, artifacts=artifacts).run(
         name=args.name or "adhoc-report",
         namespaces=namespaces,
         window_s=parse_duration(window),
@@ -268,28 +277,31 @@ def cmd_tools(args: argparse.Namespace) -> int:
 
 
 def cmd_investigate(args: argparse.Namespace) -> int:
-    """Laptop-side investigation worker (ClaudeCliRunner): claims queued investigations from the shared DB."""
+    """Investigation worker: claims queued investigations from the shared DB and runs the agent on them.
+
+    Runs as the read-only agent identity only: the configured agent kubeconfig (laptop) or the pod's
+    ServiceAccount when the pod runs as `deploy-impact-agent` (in-cluster). While the runner cannot run here
+    (no CLI, no API key) it claims nothing, so queued jobs wait instead of failing.
+    """
     import socket
     import time
-
-    from kubernetes import config as kconfig
+    from dataclasses import asdict
 
     from deploy_impact.artifacts.store import FilesystemArtifactStore
     from deploy_impact.harness.investigate import Endpoints, Investigator, file_publisher
     from deploy_impact.harness.runner import make_runner
     from deploy_impact.store.db import Store
-    from deploy_impact.tools.selfcheck import run_selfcheck
+    from deploy_impact.tools.kube import AgentIdentityMissing, agent_api_client, agent_kubeconfig
+    from deploy_impact.tools.selfcheck import SelfCheckResult, run_selfcheck
 
     cfg = load_config(args.config)
-    kc = cfg.investigations.agent_kubeconfig
-    if not kc:
-        print("investigations.agent_kubeconfig is required for the local investigator", file=sys.stderr)
+    try:
+        kc = agent_kubeconfig(
+            cfg.investigations.agent_kubeconfig or os.environ.get("DEPLOY_IMPACT_AGENT_KUBECONFIG")
+        )
+    except AgentIdentityMissing as e:
+        print(str(e), file=sys.stderr)
         return 2
-    db = os.environ.get("DATABASE_URL")
-    if not db:
-        print("DATABASE_URL is required (port-forwarded Postgres)", file=sys.stderr)
-        return 2
-    artifacts = FilesystemArtifactStore(cfg.artifacts.root)
     prof = Path(cfg.artifacts.profiles_root) / cfg.cluster  # the self-check covers every profiled namespace
     profiled = (
         {p.name for p in prof.iterdir() if p.is_dir() and not p.name.startswith("_")}
@@ -297,23 +309,44 @@ def cmd_investigate(args: argparse.Namespace) -> int:
         else set()
     )
     namespaces = sorted(profiled | {"deploy-impact"})
+
+    def selfcheck() -> SelfCheckResult:
+        return run_selfcheck(agent_api_client(kc), namespaces)
+
+    first = selfcheck()
+    print(json.dumps({"selfcheck": asdict(first), "identity": kc or "in-cluster ServiceAccount"}), flush=True)
+    if args.selfcheck:
+        return 0 if first.ok else 1
+    db = os.environ.get("DATABASE_URL")
+    if not db:
+        print("DATABASE_URL is required", file=sys.stderr)
+        return 2
+    artifacts = FilesystemArtifactStore(cfg.artifacts.root)
+    runner = make_runner(cfg, args.config)
     inv = Investigator(
         cfg,
         Store(db),
         artifacts,
-        make_runner(cfg, args.config),
+        runner,
         Endpoints(db, args.prometheus or cfg.metrics.url, args.config),
-        selfcheck=lambda: run_selfcheck(
-            kconfig.new_client_from_config(config_file=kc),  # type: ignore[no-untyped-call]  # unannotated
-            namespaces,
-        ),
+        selfcheck=selfcheck,
         publish=file_publisher(cfg, artifacts),
     )
     owner = f"investigator@{socket.gethostname()}"
+    told: str | None = None
     while True:
+        reason = runner.unavailable()
+        if reason is not None:
+            if reason != told:
+                log.warning("not claiming investigations: %s", reason)
+                told = reason
+            if args.once:
+                return 3
+            time.sleep(args.poll_s)
+            continue
         job = inv.run_once(owner)
         if job is not None:
-            print(json.dumps({"job": job.id, "state": job.state, "error": job.error}))
+            print(json.dumps({"job": job.id, "state": job.state, "error": job.error}), flush=True)
             continue
         if args.once:
             return 0
@@ -383,8 +416,11 @@ def main(argv: list[str] | None = None) -> int:
     sc.add_argument("--record")
     sc.set_defaults(fn=cmd_scan)
 
-    iv = sub.add_parser("investigate", help="local investigation worker (claude CLI runner)")
+    iv = sub.add_parser("investigate", help="investigation worker (runs as the read-only agent identity)")
     iv.add_argument("--once", action="store_true", help="drain the queue and exit")
+    iv.add_argument(
+        "--selfcheck", action="store_true", help="only check the agent identity; exit 1 if not read-only"
+    )
     iv.add_argument("--poll-s", type=int, default=30)
     iv.add_argument("--prometheus")
     iv.set_defaults(fn=cmd_investigate)

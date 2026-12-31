@@ -6,6 +6,10 @@ git:
   github_repo: isai7eja/vigil        # demo source lives on branch `demo-src`; GitOps on branch `gitops`
 publishers:
   file: { dir: /artifacts/_published }
+harness:
+  mcp_config: config/agent-mcp.incluster.json   # the image has `deploy-impact` on PATH, no uv
+investigations:
+  playbooks_root: /app/playbooks
 artifacts:
   root: /artifacts
   profiles_root: /artifacts/_profiles

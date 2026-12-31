@@ -1,0 +1,13 @@
+{
+  "mcpServers": {
+    "deploy_impact": {
+      "type": "stdio",
+      "command": "deploy-impact",
+      "args": ["--config", "${CONFIG}", "tools", "--run", "${RUN_FILE}"],
+      "env": {
+        "NO_PROXY": "*",
+        "LOG_LEVEL": "WARNING"
+      }
+    }
+  }
+}

@@ -11,7 +11,7 @@ kind load docker-image "deploy-impact:$tag" --name deploy-impact >/dev/null 2>&1
 out=dev/gitops/deploy-impact; mkdir -p "$out"
 cp dev/gitops-template/deploy-impact/rbac.yaml dev/gitops-template/deploy-impact/agent-rbac.yaml \
   deploy/rules/deploy-impact-rules.yaml "$out/"
-for f in app.yaml node-inspector.yaml; do
+for f in app.yaml node-inspector.yaml investigator.yaml; do
   sed "s/IMAGE_TAG/$tag/g" "dev/gitops-template/deploy-impact/$f" > "$out/$f"
 done
 kubectl create configmap deploy-impact-config -n deploy-impact --dry-run=client -o yaml \
