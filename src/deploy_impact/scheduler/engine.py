@@ -532,10 +532,13 @@ class Engine:
             log.info("job %s: investigations disabled by annotation", job.id)
             return
         families: dict[Family, dict[str, Any]] = {}
-        for c in d["checks"]:
-            fam = METRIC_FAMILY.get(c["name"])
-            if c["status"] == "regression" and fam and fam not in families:
-                families[fam] = c
+        compared: dict[Family, str] = {}
+        ls = d.get("vs_last_stable") or {}
+        for against, checks in (("previous_version", d["checks"]), ("last_stable", ls.get("checks", []))):
+            for c in checks:
+                fam = METRIC_FAMILY.get(c["name"])
+                if c["status"] == "regression" and fam and fam not in families:
+                    families[fam], compared[fam] = c, against
         for fam, c in families.items():
             flag = Flag(
                 trigger=trigger,
@@ -546,13 +549,20 @@ class Engine:
                 summary=f"{job.namespace}/{job.deployment} {job.new_image}: {c['name']} regression at {d['checkpoint']}",
                 facts={
                     "check": c,
+                    "compared_with": compared[fam],
+                    "last_stable_image": ls.get("image"),
                     "old_image": job.old_image,
                     "new_image": job.new_image,
                     "checkpoint": d["checkpoint"],
                 },
                 parent_job_id=job.id,
             )
-            log.info("deploy review %s flag %s → %s", job.id, flag.fingerprint, self.flags.submit(flag, now))
+            try:
+                outcome = self.flags.submit(flag, now)
+            except Exception:  # the review is already saved and published; flagging must not fail the job
+                log.exception("job %s: submitting flag %s failed", job.id, flag.fingerprint)
+                continue
+            log.info("deploy review %s flag %s → %s", job.id, flag.fingerprint, outcome)
 
     # ================= last stable version + deploy trains (plan 2.4) =================
 
@@ -625,13 +635,21 @@ class Engine:
             log.info(
                 "batch %s: train grows to %s versions (head %s)", existing.id, len(members), head.new_image
             )
+            if existing.lease_owner is not None:  # a worker is evaluating it right now; leave that run alone
+                log.info("batch %s is being evaluated; %s will be a new train", existing.id, head.new_image)
+                return existing
             return self.store.save(
-                existing, release=False, batch_versions=members, new_image=head.new_image, next_run_at=due
+                existing,
+                release=False,
+                batch_versions=members,
+                new_image=head.new_image,
+                next_run_at=due,
+                spec=existing.spec | {"head_since": now.isoformat()},
             )
         job = self.store.insert_job(
             type="batch_review",
             dedupe_key=key,
-            spec=head.spec,
+            spec=head.spec | {"head_since": now.isoformat()},
             scope=head.scope,
             state="observing",
             next_run_at=due,
@@ -675,7 +693,8 @@ class Engine:
             or head.new_image != job.new_image
             or head.rollout_completed_at is None
         ):
-            if now - job.updated_at > ROLLOUT_GIVE_UP:
+            head_since = datetime.fromisoformat(job.spec.get("head_since") or job.created_at.isoformat())
+            if now - head_since > ROLLOUT_GIVE_UP:
                 return self.store.save(
                     job,
                     state="superseded",

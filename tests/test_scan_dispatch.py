@@ -57,6 +57,12 @@ class Mem:
     def kv_set(self, k, v):
         self.d[k] = v
 
+    def kv_update(self, k, fn):
+        new = fn(self.d.get(k))
+        if new is not None:
+            self.d[k] = new
+        return new
+
 
 def test_judge_needs_baseline_and_ignores_flat_tiny_changes():
     assert judge(10, [1, 1], 10, "pct", 4, 3)[0] == "insufficient_baseline"
@@ -198,3 +204,22 @@ def test_scan_once_claims_slot_once_per_interval(cfg, store, cluster, tmp_path, 
     assert scan_once(eng, disp, T(606)) == refs
     entries = json.loads(eng.artifacts.read_bytes(refs[0]))
     assert len(entries) == 2 and entries[0]["deployment"] == "podinfo"
+
+
+def test_rate_limited_flag_is_not_left_claimed(cfg):
+    cfg.investigations.max_per_hour = 1
+    d = FlagDispatcher(lambda: cfg, Mem())
+    assert d.submit(_flag(app="a"), T(0)) == "accepted"
+    assert d.submit(_flag(app="b"), T(1)) == "rate_limited"
+    assert d.submit(_flag(app="b"), T(61)) == "accepted"  # next hour: b was not blocked by a phantom cooldown
+
+
+def test_dispatcher_claim_is_atomic_on_a_shared_store(cfg, store):
+    """Two replicas = two dispatchers on one database: one fingerprint is accepted exactly once."""
+    a, b = FlagDispatcher(lambda: cfg, store), FlagDispatcher(lambda: cfg, store)
+    assert [a.submit(_flag(), T(0)), b.submit(_flag(), T(0)), a.submit(_flag(), T(1))] == [
+        "accepted",
+        "deduped",
+        "deduped",
+    ]
+    assert store.kv_get(f"flag:{_flag().fingerprint}")["deduped"] == 2

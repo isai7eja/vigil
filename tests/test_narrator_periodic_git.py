@@ -212,3 +212,25 @@ def test_rolling_window_confidence_levels(cfg):
     assert (w.window_s, w.confidence, w.reset_by) == (7 * 86400, "high", None)
     w = rolling_window(cfg, FakeReportStore(), Scope(cluster="c", namespace="demo", app="busy"), now)
     assert w.confidence == "low" and "deploy review found a CPU/memory change" in w.basis
+
+
+def test_rolling_window_looks_past_versions_that_never_finished_rolling_out(cfg):
+    from datetime import timedelta
+    from types import SimpleNamespace
+
+    from deploy_impact.detector.rightsizing import rolling_window
+    from deploy_impact.scope import Scope
+
+    now = datetime(2026, 12, 31, 12, 0, tzinfo=UTC)
+    changed = SimpleNamespace(
+        rollout_completed_at=now - timedelta(hours=30),
+        state="completed",
+        new_image="x:2",
+        results=[{"analysis": {"checks": [{"name": "cpu_per_request", "status": "regression"}]}}],
+    )
+    pending = SimpleNamespace(
+        rollout_completed_at=None, state="waiting_for_rollout", new_image="x:3", results=[]
+    )
+    store = SimpleNamespace(deploy_jobs=lambda scope, limit=50: [changed, pending])
+    w = rolling_window(cfg, store, Scope(cluster="c", namespace="demo", app="x"), now)
+    assert w.reset_by == "x:2" and w.confidence == "medium"

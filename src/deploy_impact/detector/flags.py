@@ -90,6 +90,11 @@ def flag_from_alert(alert: dict[str, Any], cluster: str) -> Flag | None:
         metric=labels["alertname"],
         source="alertmanager",
         observed_at=datetime.fromisoformat(started.replace("Z", "+00:00")) if started else datetime.now(UTC),
-        summary=(alert.get("annotations") or {}).get("summary") or labels["alertname"],
-        facts={"labels": labels, "alertmanager_fingerprint": alert.get("fingerprint")},
+        # Alertmanager's text may hold numbers Prometheus computed; keep it in facts, not in the summary
+        summary=f"{labels['alertname']} firing for {ns or 'cluster'}/{app or '-'}",
+        facts={
+            "labels": labels,
+            "alert_summary": (alert.get("annotations") or {}).get("summary"),
+            "alertmanager_fingerprint": alert.get("fingerprint"),
+        },
     )

@@ -93,3 +93,27 @@ def test_last_stable_skips_short_regressed_and_rolled_back_versions():
     assert V.last_stable(vs, 5, h, T(500)).image == "v1"
     assert V.last_stable(vs, 1, h, T(500)).image == "v0"
     assert [v.image for v in V.trailing_train(vs[:3] + [vs[5]])] == ["v2"]
+
+
+def test_regression_only_vs_last_stable_still_raises_a_flag(cfg, store, cluster):
+    """Each step looked fine against its predecessor, but the sum vs last stable is a regression → flag."""
+    from deploy_impact.detector.dispatch import FlagDispatcher
+
+    cfg.dev.time_scale = 1.0
+    cfg.deploy_review.batch_after_superseded = 5
+    cluster.set("demo/podinfo", OLD, None, T(-600), T(-599))
+    pods = {OLD: ["podinfo-old-a"], TRAIN[0]: ["podinfo-t0-a"], TRAIN[1]: ["podinfo-t1-a"]}
+    per = {OLD: vals(mem_mib=25), TRAIN[0]: vals(mem_mib=26), TRAIN[1]: vals(mem_mib=26.5)}
+    m = FakeMetrics(per, pods)
+    e = Engine(cfg, store, m, cluster)
+    got = []
+    e.flags = FlagDispatcher(lambda: cfg, store, on_accept=lambda f, ref: got.append(f))
+    e.deploy_event("demo", "podinfo", source="poller", now=T(-500))
+    _ship(e, cluster, TRAIN[0], OLD, T(0))
+    per[TRAIN[1]] = vals(mem_mib=38)  # +5.6% vs v4.0 (36): fine; +52% vs last stable OLD (25)
+    per[TRAIN[0]] = vals(mem_mib=36)
+    _ship(e, cluster, TRAIN[1], TRAIN[0], T(5))
+    j = e.run_one("w", now=T(5) + timedelta(seconds=30, minutes=15, milliseconds=1))
+    ls = j.results[0]["analysis"]["vs_last_stable"]
+    assert ls["verdict"] == "regression"
+    assert any(f.facts["compared_with"] == "last_stable" and f.family == "memory" for f in got)

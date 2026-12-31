@@ -19,7 +19,7 @@ from tests.conftest import T
 # Operational methods: by primary key, the worker queue, health, KV, maintenance. Everything else is domain.
 OPERATIONAL = {
     "get", "insert_job", "find_active", "list_jobs", "claim_due", "save", "transition_if_active", "count_jobs",
-    "kv_get", "kv_set", "kv_claim", "kv_delete_prefix_older", "upsert_event", "prune_events",
+    "kv_get", "kv_set", "kv_update", "kv_delete", "kv_claim", "kv_delete_prefix_older", "upsert_event", "prune_events",
 }  # fmt: skip
 
 

@@ -28,6 +28,7 @@ WORKER_IDLE_S = 5
 POLL_INTERVAL_S = 120
 DISCOVERY_EVERY_S = 3600  # event-source discovery and collector pruning (plan 2.15: startup and hourly)
 SCAN_SLOT_KEEP = timedelta(days=1)
+FLAG_COUNTER_KEEP = timedelta(hours=2)
 APPS = AppDirectory()  # Deployment annotations, listed once per 5 min for scans and flag dispatch
 ARTIFACT_CLEANUP_EVERY = timedelta(hours=6)
 
@@ -81,9 +82,14 @@ def scan_once(engine: Engine, dispatcher: FlagDispatcher, now: datetime) -> list
     cfg = engine.cfg
     interval_s = parse_duration(cfg.scan.interval)
     slot = int(now.timestamp()) // interval_s
-    if not engine.store.kv_claim(f"scan-slot:{cfg.cluster}:{slot}", {"at": now.isoformat()}):
+    slot_key = f"scan-slot:{cfg.cluster}:{slot}"
+    if not engine.store.kv_claim(slot_key, {"at": now.isoformat()}):
         return None
-    result = Scanner(cfg, engine.metrics, engine.store, APPS).run(now)
+    try:
+        result = Scanner(cfg, engine.metrics, engine.store, APPS).run(now)
+    except Exception:
+        engine.store.kv_delete(slot_key)  # let the next tick (any replica) retry this interval
+        raise
     for f in result.flags:
         outcome = dispatcher.submit(f, now)
         log.warning("scan flag %s %s → %s", f.fingerprint, f.summary, outcome)
@@ -110,8 +116,16 @@ def scan_loop(engine: Engine) -> None:
                 scan_once(engine, dispatcher, now)
             if now - last_cleanup > ARTIFACT_CLEANUP_EVERY:
                 removed = engine.artifacts.cleanup(RetentionDays(**engine.cfg.artifacts.retention_days), now)
-                slots = engine.store.kv_delete_prefix_older("scan-slot:", now - SCAN_SLOT_KEEP)
-                log.info("housekeeping: %s expired artifacts, %s old scan slots removed", removed, slots)
+                store, inv = engine.store, engine.cfg.investigations
+                cooldown = timedelta(seconds=parse_duration(inv.cooldown_per_fingerprint))
+                kv = (
+                    store.kv_delete_prefix_older("scan-slot:", now - SCAN_SLOT_KEEP)
+                    + store.kv_delete_prefix_older("flags-hour:", now - FLAG_COUNTER_KEEP)
+                    + store.kv_delete_prefix_older("flag:", now - cooldown - FLAG_COUNTER_KEEP)
+                    # streaks of Deployments no longer scanned (deleted apps) stop being updated
+                    + store.kv_delete_prefix_older("scan:", now - SCAN_SLOT_KEEP)
+                )
+                log.info("housekeeping: %s expired artifacts, %s stale kv keys removed", removed, kv)
                 last_cleanup = now
         except Exception:
             log.exception("scan tick failed")

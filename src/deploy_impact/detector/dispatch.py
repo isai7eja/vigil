@@ -23,8 +23,9 @@ Outcome = Literal["accepted", "deduped", "rate_limited", "not_enabled"]
 
 
 class KVStore(Protocol):
-    def kv_get(self, key: str) -> dict[str, Any] | None: ...
-    def kv_set(self, key: str, value: dict[str, Any]) -> None: ...
+    def kv_update(
+        self, key: str, fn: Callable[[dict[str, Any] | None], dict[str, Any] | None]
+    ) -> dict[str, Any] | None: ...
 
 
 class FlagDispatcher:
@@ -60,25 +61,33 @@ class FlagDispatcher:
             log.info("flag %s (%s) recorded; trigger not enabled for investigation", fp, flag.trigger)
             return "not_enabled"
         key = f"flag:{fp}"
-        last = self.kv.kv_get(key)
         cooldown = timedelta(seconds=parse_duration(inv.cooldown_per_fingerprint))
-        if last and now - datetime.fromisoformat(str(last["accepted_at"])) < cooldown:
-            self.kv.kv_set(
-                key, last | {"deduped": int(last.get("deduped", 0)) + 1, "last_seen": now.isoformat()}
-            )
-            log.info(
-                "flag %s deduped (cooldown %s, first accepted %s)",
-                fp,
-                inv.cooldown_per_fingerprint,
-                last["accepted_at"],
-            )
+        claim = {"accepted_at": now.isoformat(), "trigger": flag.trigger, "source": flag.source, "deduped": 0}
+        prev: dict[str, Any] | None = None
+
+        def take(old: dict[str, Any] | None) -> dict[str, Any] | None:
+            nonlocal prev
+            prev = old
+            if old and now - datetime.fromisoformat(str(old["accepted_at"])) < cooldown:
+                return old | {"deduped": int(old.get("deduped", 0)) + 1, "last_seen": now.isoformat()}
+            return claim
+
+        # One atomic claim per fingerprint: two replicas submitting at once get exactly one "accepted".
+        if self.kv.kv_update(key, take) is not claim:
+            log.info("flag %s deduped (cooldown %s)", fp, inv.cooldown_per_fingerprint)
             return "deduped"
         hour_key = f"flags-hour:{flag.scope.cluster}:{now.strftime('%Y%m%dT%H')}"
-        count = int((self.kv.kv_get(hour_key) or {}).get("count", 0))
-        if count >= inv.max_per_hour:
-            log.warning("flag %s rate-limited (%s accepted this hour, max %s)", fp, count, inv.max_per_hour)
+
+        def count_one(old: dict[str, Any] | None) -> dict[str, Any] | None:
+            n = int((old or {}).get("count", 0))
+            return {"count": n + 1} if n < inv.max_per_hour else None
+
+        if self.kv.kv_update(hour_key, count_one) is None:
+            self.kv.kv_update(
+                key, lambda _cur: prev or {"accepted_at": "1970-01-01T00:00:00+00:00", "deduped": 0}
+            )
+            log.warning("flag %s rate-limited (max %s accepted per hour)", fp, inv.max_per_hour)
             return "rate_limited"
-        self.kv.kv_set(hour_key, {"count": count + 1})
         ref = None
         if self.artifacts is not None:
             ref = self.artifacts.write_json(
@@ -88,16 +97,7 @@ class FlagDispatcher:
                 "flag.json",
                 flag.model_dump(mode="json") | {"fingerprint": fp},
             )
-        self.kv.kv_set(
-            key,
-            {
-                "accepted_at": now.isoformat(),
-                "trigger": flag.trigger,
-                "source": flag.source,
-                "artifact": ref,
-                "deduped": 0,
-            },
-        )
+            self.kv.kv_update(key, lambda cur: (cur or claim) | {"artifact": ref})
         log.info("flag %s accepted: %s", fp, flag.summary)
         if self.on_accept is not None:
             self.on_accept(flag, ref)

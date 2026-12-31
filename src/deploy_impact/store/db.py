@@ -7,6 +7,7 @@ worker died is picked up again after the lease expires.
 from __future__ import annotations
 
 import uuid
+from collections.abc import Callable
 from datetime import UTC, datetime, timedelta
 from typing import Any, cast
 
@@ -39,6 +40,7 @@ DEPLOY_ACTIVE = ("waiting_for_rollout", "observing")
 DEPLOY_FINAL = ("completed", "superseded", "rolled_back", "insufficient_data")
 REPORT_ACTIVE = ("scheduled", "running")
 ACTIVE_STATES = DEPLOY_ACTIVE + REPORT_ACTIVE
+KV_INSERT_RETRIES = 1  # a lost first-insert race is retried once against the winner's row
 LEASE = timedelta(minutes=5)
 
 
@@ -318,12 +320,36 @@ class Store:
             return r.value if r else None
 
     def kv_set(self, key: str, value: dict[str, Any]) -> None:
+        """Upsert (safe when two replicas create the same key at once)."""
+        self.kv_update(key, lambda _old: value)
+
+    def kv_update(
+        self, key: str, fn: Callable[[dict[str, Any] | None], dict[str, Any] | None]
+    ) -> dict[str, Any] | None:
+        """Atomic read-modify-write of one key. `fn(old)` returns the new value, or None to leave it unchanged.
+
+        The row is locked (`FOR UPDATE` on Postgres) for the duration; a concurrent first insert of the same key
+        is retried once against the winner's row. Returns what `fn` returned.
+        """
+        for attempt in range(KV_INSERT_RETRIES + 1):
+            try:
+                with self.Session() as s, s.begin():
+                    r = s.get(KV, key, with_for_update=self.is_pg)
+                    new = fn(r.value if r else None)
+                    if new is not None:
+                        if r is None:
+                            s.add(KV(key=key, value=new))
+                        else:
+                            r.value = new
+                    return new
+            except IntegrityError:
+                if attempt == KV_INSERT_RETRIES:
+                    raise
+        raise AssertionError("unreachable")  # pragma: no cover
+
+    def kv_delete(self, key: str) -> None:
         with self.Session() as s, s.begin():
-            r = s.get(KV, key)
-            if r:
-                r.value = value
-            else:
-                s.add(KV(key=key, value=value))
+            s.execute(KV.__table__.delete().where(KV.key == key))  # type: ignore[attr-defined]
 
     def kv_claim(self, key: str, value: dict[str, Any]) -> bool:
         """Insert `key` only if absent. Returns True for exactly one caller across all replicas (primary key)."""

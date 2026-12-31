@@ -68,7 +68,9 @@ def rolling_window(cfg: Config, store: DeployJobs | None, scope: Scope, now: dat
     if store is not None and scope.app:
         for j in reversed(store.deploy_jobs(scope)):
             done = j.rollout_completed_at
-            if done is None or done <= start:
+            if done is None:  # never finished rolling out: no data of its own; look at older versions
+                continue
+            if done <= start:
                 break
             if j.state != "rolled_back" and _usage_changed(j):
                 start, reset_by = (
@@ -76,5 +78,6 @@ def rolling_window(cfg: Config, store: DeployJobs | None, scope: Scope, now: dat
                     j.new_image,
                 )
                 break
+    start = min(start, now)
     span = now - start
     return RollingWindow(start, int(span.total_seconds()), confidence_for(span, cfg), reset_by)
