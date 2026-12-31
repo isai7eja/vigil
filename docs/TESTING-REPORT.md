@@ -113,6 +113,33 @@ The tests check behaviour, using recorded fixtures and fakes. None of them call 
   warm-up period.
 - Last stable was v1.0.1, because v3.1.0 had run with the leak flag on.
 
+### In-cluster agent identity and daily digest (release `0.1.0-83553a9`)
+- The `deploy-impact-investigator` pod runs as SA `deploy-impact-agent`. Its start-up self-check passed
+  (namespaces demo and deploy-impact). It then logged that no agent runtime is installed and **did not
+  claim** any jobs, so they stayed queued.
+- From inside that pod: reading pods in `demo` works. `get secrets`, `patch deployment` and `delete pod`
+  each returned **403**.
+- `daily-digest` run in-cluster: 4 investigations, agent cost 0.0385 USD, "No low-severity signals".
+
+### Two-way Slack loop (release `0.1.0-fc2e434`, simulated Slack, no real workspace)
+- `dev/slack-secret.sh` created a random signing secret in the cluster. Requests from `dev/slack-sim.py` went
+  to the **in-cluster api** through a port-forward. The laptop investigator wrote the thread maps into the
+  shared Postgres.
+- The laptop investigator drained the 2 queued jobs. `99c936d6` (DeployImpactCrashLoop on 4.3.0: OOMKilled
+  at the limit, image has the leak baked in) took 26 turns and $0.0193. `71c327ad` (scan anomaly) took 28
+  turns and $0.0163. Both were published.
+- A signed reply in `99c936d6`'s thread ("is the 4.3.0 working set still growing…") → `follow_up_queued`.
+  Follow-up `0ef39baf` ran with the 5 previous findings in its brief (and no asker id). It took 12 turns and
+  $0.0085. The answer was posted with `thread_ts` = the root, "Follow-up answer" headline and the question
+  quoted. Its findings: the sawtooth is not levelling off (peaks vs post-restart minimums per pod), and
+  restart #7 OOMKilled on both pods. The agent itself marked the cause as "not re-verified in this run".
+  The validator dropped 1 finding and the summary for an unbacked "64".
+- Reactions: 👍 with a skin tone on the answer → recorded. 👎 on the root → recorded. 🎉 → ignored. A second
+  user's ✅ → recorded. Feedback for the fingerprint was `{helpful: 2, not_helpful: 1}`, and the timeline
+  entries landed on the right jobs. The thread's latest job moved to the follow-up.
+- A request signed with the wrong secret → **401**.
+- Agent cost of this round: $0.044.
+
 ## 3. What broke, and the fix
 
 | Found by | Problem | Fix (with a test) |
@@ -123,6 +150,8 @@ The tests check behaviour, using recorded fixtures and fakes. None of them call 
 | code-reviewer (16 MUST) | kubectl flag bypasses. Secrets as a later positional. Redaction after truncation. Laundering numbers through notes, ad-hoc scripts and PromQL literals. Unredacted inspector and sandbox output. Missing fail-closed identity. Harness retry and cost gaps. Self-check gaps. cgroup of other tenants. Block Kit injection. Missing docstrings. | All fixed, each with regression tests (see the suites above). |
 | PromQL-reviewer (7 MUST) | Playbooks matched pods by namespace only and used the raw working set. A ratio was summed. p95 was unguarded. | Deployment scoping through `deploy_impact:pod_deployment:info`, the recorded working set, traffic-guarded p95, window validation. Verified live. |
 | Live sandbox re-check | A relative agent kubeconfig path was not found from the sandbox's temp cwd. | The path is made absolute before the child starts. |
+| My own live Slack test | `tasks.local.yaml` inherited the in-cluster MCP config and `/app/playbooks` from `tasks.kind.yaml`, so laptop runs would have started a tool server that does not exist on the laptop. | `tasks.local.yaml` sets `harness.mcp_config` and `investigations.playbooks_root` back to the repo paths. |
+| code-reviewer, two-way Slack (3 + 2 MUST, 26 SHOULD) | Unbounded `slack-*` keys, untyped payloads, logs without job id/scope, a magic retention default, missing docstrings. Also: 500s on odd input, no body cap, DB work on the event loop, an event marked seen before it was handled, double-counted votes, quote injection, spec overwrite in the publisher, a failed follow-up becoming the thread's latest answer. | All fixed, with tests (`tests/test_slack.py`, 28). |
 | My own test of the sandbox | Refusing the `_ctypes` import broke numpy. | `_ctypes` is allowed. `ctypes.dlopen` is still refused by the audit event. |
 
 ## 4. Not tested yet
@@ -130,4 +159,4 @@ The tests check behaviour, using recorded fixtures and fakes. None of them call 
 - A train verdict with enough traffic (it needs a longer window than the 3-minute dev floor at about 7 rps).
 - The 24h noise baseline. The cluster has existed for a few hours only.
 - The production `AgentSdkRunner`: no API key by design. It refuses with a clear error (tested).
-- The digest report that would read `investigations/_digest/`. The artifacts are written now (tested).
+- A real Slack app (bot token, signing secret, public events URL). Everything up to the HTTP boundary is tested with signed simulated requests.

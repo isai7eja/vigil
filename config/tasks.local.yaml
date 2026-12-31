@@ -10,7 +10,10 @@ publishers:
 artifacts:
   root: artifacts
   profiles_root: artifacts/_profiles
+harness:
+  mcp_config: config/agent-mcp.json   # the laptop runs the tool server through uv, not the image's binary
 investigations:
+  playbooks_root: playbooks
   agent_kubeconfig: dev/kubeconfig-agent
   node_inspector_urls:
     deploy-impact-worker: http://localhost:19102
