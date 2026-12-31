@@ -171,6 +171,38 @@ def cmd_noise(args: argparse.Namespace) -> int:
     return 0
 
 
+class _MemoryKV:
+    """Streak state for one-off CLI scans (no database): each run starts with empty streaks."""
+
+    def __init__(self) -> None:
+        self.d: dict[str, dict[str, Any]] = {}
+
+    def kv_get(self, key: str) -> dict[str, Any] | None:
+        return self.d.get(key)
+
+    def kv_set(self, key: str, value: dict[str, Any]) -> None:
+        self.d[key] = value
+
+
+def cmd_scan(args: argparse.Namespace) -> int:
+    """One scan, printed as JSON. Streaks start empty, so `--repeat N` simulates N consecutive scans."""
+    from datetime import timedelta
+
+    from deploy_impact.detector.scan import Scanner
+    from deploy_impact.service import DeploymentAsApp
+
+    cfg = load_config(args.config)
+    now = _parse_time(args.at)
+    scanner = Scanner(cfg, _metrics(cfg, args), _MemoryKV(), DeploymentAsApp())
+    step = timedelta(seconds=parse_duration(cfg.scan.interval))
+    result = None
+    for i in range(args.repeat):
+        result = scanner.run(now - step * (args.repeat - 1 - i))
+    assert result is not None  # argparse enforces repeat >= 1
+    print(json.dumps(result.summary(), indent=1, default=str))
+    return 0
+
+
 def cmd_serve(args: argparse.Namespace) -> int:
     from deploy_impact import service
 
@@ -226,8 +258,16 @@ def main(argv: list[str] | None = None) -> int:
     nz.add_argument("--record")
     nz.set_defaults(fn=cmd_noise)
 
+    sc = sub.add_parser("scan", help="one continuous-scan pass (dry run: no flags dispatched)")
+    sc.add_argument("--at")
+    sc.add_argument("--repeat", type=int, default=1, choices=range(1, 13), metavar="N")
+    sc.add_argument("--prometheus")
+    sc.add_argument("--fixture")
+    sc.add_argument("--record")
+    sc.set_defaults(fn=cmd_scan)
+
     s = sub.add_parser("serve", help="run a service process")
-    s.add_argument("process", choices=["api", "scheduler", "worker", "collector", "poller", "all"])
+    s.add_argument("process", choices=["api", "scheduler", "worker", "collector", "poller", "scan", "all"])
     s.set_defaults(fn=cmd_serve)
 
     args = p.parse_args(argv)

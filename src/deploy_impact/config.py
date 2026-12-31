@@ -225,7 +225,15 @@ class AnomalyCfg(Strict):
     z_threshold: float = 4.0  # robust z-score, (value - median) / (1.4826 · MAD)
 
 
-SCAN_CHECKS = {"cpu_per_request", "memory_per_request", "latency_p95", "error_rate", "throttling", "restarts_oom", "storage_fill_forecast"}
+SCAN_CHECKS = {
+    "cpu_per_request",
+    "memory_per_request",
+    "latency_p95",
+    "error_rate",
+    "throttling",
+    "restarts_oom",
+    "storage_fill_forecast",
+}
 
 
 class ScanCfg(Strict):
@@ -243,7 +251,14 @@ class ScanCfg(Strict):
         return v
 
 
-INVESTIGATION_TRIGGERS = {"deploy_regression", "batch_regression", "scan_anomaly", "oom_burst", "storage_forecast_lt_7d", "alert"}
+INVESTIGATION_TRIGGERS = {
+    "deploy_regression",
+    "batch_regression",
+    "scan_anomaly",
+    "oom_burst",
+    "storage_forecast_lt_7d",
+    "alert",
+}
 
 
 class InvestigationsCfg(Strict):

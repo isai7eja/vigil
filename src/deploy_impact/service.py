@@ -8,11 +8,15 @@ import signal
 import socket
 import threading
 import time
+from datetime import UTC, datetime, timedelta
 from types import FrameType
 
-from deploy_impact.config import ConfigHolder
+from deploy_impact.artifacts.store import FilesystemArtifactStore, RetentionDays, today_key
+from deploy_impact.config import ConfigHolder, parse_duration
+from deploy_impact.detector.dispatch import FlagDispatcher
 from deploy_impact.metrics.source import PrometheusSource
 from deploy_impact.scheduler.engine import Engine, K8sClusterView
+from deploy_impact.scope import Scope
 from deploy_impact.store.db import Store
 
 log = logging.getLogger(__name__)
@@ -20,6 +24,8 @@ STOP = threading.Event()
 SCHED_INTERVAL_S = 30
 WORKER_IDLE_S = 5
 POLL_INTERVAL_S = 120
+SCAN_SLOT_KEEP = timedelta(days=1)
+ARTIFACT_CLEANUP_EVERY = timedelta(hours=6)
 
 
 def _stop(signum: int, frame: FrameType | None) -> None:
@@ -35,6 +41,73 @@ def build(config_path: str) -> tuple[ConfigHolder, Engine]:
     prom = PrometheusSource(os.environ.get("PROMETHEUS_URL") or cfg.metrics.url, cfg.metrics.timeout_s)
     load_kube()
     return holder, Engine(holder, store, prom, K8sClusterView())
+
+
+class DeploymentAsApp:
+    """App name for a Deployment = the Deployment name (decision 0013; Argo app mapping is Phase 7.10)."""
+
+    def app_of(self, namespace: str, deployment: str) -> str:
+        return deployment
+
+
+def make_artifacts(engine: Engine) -> FilesystemArtifactStore:
+    return FilesystemArtifactStore(os.environ.get("ARTIFACTS_ROOT") or engine.cfg.artifacts.root)
+
+
+def make_dispatcher(engine: Engine) -> FlagDispatcher:
+    return FlagDispatcher(lambda: engine.cfg, engine.store, make_artifacts(engine))
+
+
+def scan_once(engine: Engine, dispatcher: FlagDispatcher, now: datetime) -> str | None:
+    """Run one scan unless another replica already claimed this interval's slot. Returns the summary ref."""
+    from deploy_impact.detector.scan import Scanner
+
+    cfg = engine.cfg
+    interval_s = parse_duration(cfg.scan.interval)
+    slot = int(now.timestamp()) // interval_s
+    if not engine.store.kv_claim(f"scan-slot:{cfg.cluster}:{slot}", {"at": now.isoformat()}):
+        return None
+    result = Scanner(cfg, engine.metrics, engine.store, DeploymentAsApp()).run(now)
+    for f in result.flags:
+        outcome = dispatcher.submit(f, now)
+        log.warning("scan flag %s %s → %s", f.fingerprint, f.summary, outcome)
+    ref = dispatcher.artifacts.write_json(  # type: ignore[union-attr]
+        Scope(cluster=cfg.cluster),
+        "scans",
+        today_key(now),
+        f"scan-{now.strftime('%H%M%S')}.json",
+        result.summary(),
+    )
+    anomalous = sum(1 for a in result.apps for m in a.metrics if m.anomalous)
+    log.info(
+        "scan: %s apps, %s anomalous metrics, %s flags → %s",
+        len(result.apps),
+        anomalous,
+        len(result.flags),
+        ref,
+    )
+    return ref
+
+
+def scan_loop(engine: Engine) -> None:
+    """Continuous scan (plan 2.4) plus housekeeping: artifact retention and old scan slots."""
+    dispatcher = make_dispatcher(engine)
+    last_cleanup = datetime.min.replace(tzinfo=UTC)
+    while not STOP.is_set():
+        now = datetime.now(UTC)
+        try:
+            if engine.cfg.scan.enabled:
+                scan_once(engine, dispatcher, now)
+            if now - last_cleanup > ARTIFACT_CLEANUP_EVERY:
+                removed = make_artifacts(engine).cleanup(
+                    RetentionDays(**engine.cfg.artifacts.retention_days), now
+                )
+                slots = engine.store.kv_delete_prefix_older("scan-slot:", now - SCAN_SLOT_KEEP)
+                log.info("housekeeping: %s expired artifacts, %s old scan slots removed", removed, slots)
+                last_cleanup = now
+        except Exception:
+            log.exception("scan tick failed")
+        STOP.wait(parse_duration(engine.cfg.scan.interval) / 5)
 
 
 def check_retention(holder: ConfigHolder, prom: PrometheusSource) -> None:
@@ -148,7 +221,12 @@ def api_run(engine: Engine) -> None:
 
     from deploy_impact.intake.api import make_app
 
-    uvicorn.run(make_app(engine), host="0.0.0.0", port=int(os.environ.get("PORT", "8080")), log_level="info")
+    uvicorn.run(
+        make_app(engine, make_dispatcher(engine)),
+        host="0.0.0.0",
+        port=int(os.environ.get("PORT", "8080")),
+        log_level="info",
+    )
 
 
 def migrate() -> None:
@@ -176,6 +254,7 @@ def run(process: str, config_path: str) -> int:
         "scheduler": scheduler_loop,
         "worker": worker_loop,
         "poller": poller_loop,
+        "scan": scan_loop,
         "collector": collector_run,
     }
     if process == "api":
@@ -188,7 +267,10 @@ def run(process: str, config_path: str) -> int:
         while not STOP.is_set():
             time.sleep(1)
         return 0
-    if process == "scheduler":  # the Argo poller runs next to the scheduler (both are cheap timer loops)
+    if (
+        process == "scheduler"
+    ):  # poller and scan run next to the scheduler (cheap timer loops; scan slots dedupe replicas)
         threading.Thread(target=poller_loop, args=(engine,), daemon=True, name="poller").start()
+        threading.Thread(target=scan_loop, args=(engine,), daemon=True, name="scan").start()
     targets[process](engine)
     return 0

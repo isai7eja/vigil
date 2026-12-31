@@ -15,7 +15,10 @@ def test_layout_and_roundtrip(tmp_path):
     assert ref == "kind-x/demo/podinfo/reviews/job-1/analysis.json"
     assert st.read_bytes(ref) == b'{\n "a": 1\n}'
     cw = Scope(cluster="kind-x")
-    assert st.write_text(cw, "reports", "2026-12-31", "daily.md", "x") == "kind-x/_cluster/reports/2026-12-31/daily.md"
+    assert (
+        st.write_text(cw, "reports", "2026-12-31", "daily.md", "x")
+        == "kind-x/_cluster/reports/2026-12-31/daily.md"
+    )
     assert st.list(S, "reviews") == [ref]
 
 
@@ -25,7 +28,9 @@ def test_paths_cannot_escape_scope(tmp_path, key, name):
         FilesystemArtifactStore(tmp_path).write_text(S, "reviews", key, name, "x")
 
 
-@pytest.mark.parametrize("bad", [{"cluster": "../x"}, {"cluster": "a", "namespace": "N_S"}, {"cluster": "a", "app": "x"}])
+@pytest.mark.parametrize(
+    "bad", [{"cluster": "../x"}, {"cluster": "a", "namespace": "N_S"}, {"cluster": "a", "app": "x"}]
+)
 def test_invalid_scope_rejected(bad):
     with pytest.raises(ValueError):
         Scope(**bad)

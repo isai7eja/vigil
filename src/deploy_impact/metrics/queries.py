@@ -233,3 +233,59 @@ def pvc_capacity(ns_sel: str) -> str:
 def pvc_growth_per_s(ns_sel: str, window_s: int) -> str:
     """Least-squares slope (bytes/s) of PVC usage over the window."""
     return f"max by (namespace, persistentvolumeclaim) (deriv(kubelet_volume_stats_used_bytes{{{ns_sel}}}[{window_s}s]))"
+
+
+# ---------- continuous scan (recorded deploy_impact:* series; one query per metric for all apps) ----------
+# Each returns one series per (namespace, deployment): the average over the last scan interval.
+
+
+def _rec_avg(series: str, ns_sel: str, interval_s: int, agg: str = "sum") -> str:
+    return f"{agg} by (namespace, deployment) (avg_over_time({series}{{{ns_sel}}}[{interval_s}s]))"
+
+
+def rec_cpu_per_request(ns_sel: str, interval_s: int) -> str:
+    """CPU core-seconds per request (traffic-normalized)."""
+    return _rec_avg("deploy_impact:deployment_cpu_per_request:ratio", ns_sel, interval_s)
+
+
+def rec_memory_per_pod(ns_sel: str, interval_s: int) -> str:
+    """Working-set bytes per pod (memory does not scale with traffic; same choice as the deploy review)."""
+    return (
+        f"{_rec_avg('deploy_impact:deployment_memory:sum', ns_sel, interval_s)}"
+        f" / {_rec_avg('deploy_impact:deployment_pods:count', ns_sel, interval_s)}"
+    )
+
+
+def rec_latency_p95(ns_sel: str, interval_s: int) -> str:
+    return _rec_avg("deploy_impact:deployment_latency_p95:5m", ns_sel, interval_s, agg="max")
+
+
+def rec_error_ratio(ns_sel: str, interval_s: int) -> str:
+    return _rec_avg("deploy_impact:deployment_error_ratio:5m", ns_sel, interval_s, agg="max")
+
+
+def rec_throttling(ns_sel: str, interval_s: int) -> str:
+    """Worst container's throttled-period ratio in the Deployment."""
+    return _rec_avg("deploy_impact:container_throttling:ratio5m", ns_sel, interval_s, agg="max")
+
+
+def rec_restarts(ns_sel: str, interval_s: int) -> str:
+    """Container restarts during the scan interval (counter → increase), attached to Deployments via owners."""
+    return (
+        f"sum by (namespace, deployment) (increase(kube_pod_container_status_restarts_total{{{ns_sel}}}[{interval_s}s])"
+        f" * on (namespace, pod) group_left (deployment) deploy_impact:pod_deployment:info{{{ns_sel}}})"
+    )
+
+
+PVC_FORECAST_FIT_S = 6 * 3600
+
+
+def rec_pvc_days_until_full(ns_sel: str) -> str:
+    """Days until each growing PVC is full, from a least-squares fit of usage over the last 6h."""
+    key = "namespace, persistentvolumeclaim"
+    return (
+        f"(max by ({key}) (kubelet_volume_stats_capacity_bytes{{{ns_sel}}})"
+        f" - max by ({key}) (kubelet_volume_stats_used_bytes{{{ns_sel}}}))"
+        f" / (max by ({key}) (deriv(kubelet_volume_stats_used_bytes{{{ns_sel}}}[{PVC_FORECAST_FIT_S}s])) > 0)"
+        " / 86400"
+    )

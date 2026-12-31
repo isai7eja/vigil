@@ -284,6 +284,23 @@ class Store:
             else:
                 s.add(KV(key=key, value=value))
 
+    def kv_claim(self, key: str, value: dict[str, Any]) -> bool:
+        """Insert `key` only if absent. Returns True for exactly one caller across all replicas (primary key)."""
+        try:
+            with self.Session() as s, s.begin():
+                s.add(KV(key=key, value=value))
+            return True
+        except IntegrityError:
+            return False
+
+    def kv_delete_prefix_older(self, prefix: str, before: datetime) -> int:
+        """Delete `prefix*` keys last updated before `before` (scan slots, expired cooldowns)."""
+        with self.Session() as s, s.begin():
+            res = s.execute(
+                KV.__table__.delete().where(KV.key.startswith(prefix), KV.updated_at < before)  # type: ignore[attr-defined]
+            )
+            return int(cast(CursorResult[Any], res).rowcount or 0)
+
     # ---------- events ----------
 
     def upsert_event(self, **e: Any) -> None:

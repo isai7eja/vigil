@@ -4,12 +4,14 @@ from __future__ import annotations
 
 import logging
 import os
-from datetime import datetime
+from datetime import UTC, datetime
 from typing import Any
 
 from fastapi import FastAPI, Header, HTTPException
 from pydantic import BaseModel
 
+from deploy_impact.detector.dispatch import FlagDispatcher
+from deploy_impact.detector.flags import flag_from_alert
 from deploy_impact.scheduler.engine import Engine
 
 log = logging.getLogger(__name__)
@@ -23,6 +25,14 @@ class DeployIn(BaseModel):
     argo_app: str | None = None
     revision: str | None = None
     source: str = "ci"
+
+
+class AlertmanagerIn(BaseModel):
+    """Alertmanager webhook payload (version 4); only the fields we use are typed."""
+
+    status: str | None = None
+    receiver: str | None = None
+    alerts: list[dict[str, Any]] = []
 
 
 class ArgoResource(BaseModel):
@@ -49,7 +59,8 @@ def _check_token(token: str | None) -> None:
         raise HTTPException(401, "bad token")
 
 
-def make_app(engine: Engine) -> FastAPI:
+def make_app(engine: Engine, dispatcher: FlagDispatcher | None = None) -> FastAPI:
+    """Build the intake app. Without a dispatcher, `/alerts` returns 503 (alerts would be lost silently)."""
     app = FastAPI(title="deploy-impact intake")
 
     @app.get("/healthz")
@@ -98,6 +109,28 @@ def make_app(engine: Engine) -> FastAPI:
             )
             out.append({"deployment": f"{ns}/{r.name}", "action": action, "job_id": job.id if job else None})
         log.info("argo webhook %s %s rev=%s → %s", w.app, w.trigger, w.revision, out)
+        return {"results": out}
+
+    @app.post("/alerts")
+    def alerts(
+        a: AlertmanagerIn, authorization: str | None = Header(default=None)
+    ) -> dict[str, list[dict[str, str]]]:
+        """Alertmanager receiver: firing DeployImpact* alerts become flags and go through the same dedupe."""
+        _check_token(authorization)
+        if dispatcher is None:
+            raise HTTPException(503, "flag dispatcher not configured")
+        out: list[dict[str, str]] = []
+        now = datetime.now(UTC)
+        for raw in a.alerts:
+            flag = flag_from_alert(raw, engine.cfg.cluster)
+            name = str((raw.get("labels") or {}).get("alertname", "?"))
+            if flag is None:
+                out.append({"alert": name, "outcome": "ignored"})
+                continue
+            out.append(
+                {"alert": name, "fingerprint": flag.fingerprint, "outcome": dispatcher.submit(flag, now)}
+            )
+        log.info("alertmanager %s → %s", a.status, out)
         return {"results": out}
 
     @app.get("/jobs")
