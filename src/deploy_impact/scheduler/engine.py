@@ -534,7 +534,8 @@ class Engine:
         families: dict[Family, dict[str, Any]] = {}
         compared: dict[Family, str] = {}
         ls = d.get("vs_last_stable") or {}
-        for against, checks in (("previous_version", d["checks"]), ("last_stable", ls.get("checks", []))):
+        ls_checks = ls.get("checks", []) if ls.get("comparable") else []
+        for against, checks in (("previous_version", d["checks"]), ("last_stable", ls_checks)):
             for c in checks:
                 fam = METRIC_FAMILY.get(c["name"])
                 if c["status"] == "regression" and fam and fam not in families:
@@ -596,16 +597,25 @@ class Engine:
             min_requests=job.spec.get("min_requests"),
         )
         a = Analyzer(self.cfg, self.metrics).analyze_deploy(target, window_s, now).to_dict()
+        # Comparable only if the last stable version's pods were at least as old as the new version's are now;
+        # otherwise young-pod memory (decision 0005) makes the new version look worse (decision 0028).
+        rt = ls.runtime(now)
+        comparable = rt is None or rt >= now - job.rollout_completed_at
         d["vs_last_stable"] = {
             "image": ls.image,
             "until": ls.until.isoformat(),
             "verdict": a["verdict"],
+            "comparable": comparable,
             "checks": a["checks"],
         }
-        if a["verdict"] == "regression" and d["verdict"] in ("no_significant_change", "improvement"):
+        if (
+            comparable
+            and a["verdict"] == "regression"
+            and d["verdict"] in ("no_significant_change", "improvement")
+        ):
             d["verdict"], d["publish"] = "regression", True
             d.setdefault("notes", []).append(
-                f"No significant change vs the previous version, but worse than the last stable version {ls.image}:"
+                f"Not worse than the previous version, but worse than the last stable version {ls.image}:"
                 " the change accumulated over several deploys."
             )
 

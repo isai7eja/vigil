@@ -106,6 +106,11 @@ class TemplateNarrator:
                 "",
                 f"**vs last stable version** `{ls['image']}`: {VERDICT_TEXT.get(ls['verdict'], ls['verdict'])}.",
             ]
+            if not ls.get("comparable", True):
+                lines.append(
+                    "_Informational only: the last stable version ran for less time than the new one has, so its"
+                    " pods were younger (memory is not comparable)._"
+                )
             for c in worse:
                 lines.append(
                     f"- {c['metric']}: {_fmt(c['baseline'], c['unit'])} → {_fmt(c['candidate'], c['unit'])} ({_change(c)})"

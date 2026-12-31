@@ -117,3 +117,24 @@ def test_regression_only_vs_last_stable_still_raises_a_flag(cfg, store, cluster)
     ls = j.results[0]["analysis"]["vs_last_stable"]
     assert ls["verdict"] == "regression"
     assert any(f.facts["compared_with"] == "last_stable" and f.family == "memory" for f in got)
+
+
+def test_last_stable_that_ran_shorter_than_the_new_version_is_informational_only(cfg, store, cluster):
+    """Decision 0028: a short-lived last stable version has younger pods; it must not turn a verdict."""
+    cfg.dev.time_scale = 1.0
+    cfg.deploy_review.batch_after_superseded = 5
+    cfg.deploy_review.last_stable_min_runtime = "1m"
+    cluster.set("demo/podinfo", OLD, None, T(-600), T(-599))
+    pods = {OLD: ["podinfo-old-a"]} | {img: [f"podinfo-t{i}-a"] for i, img in enumerate(TRAIN[:3])}
+    per = {OLD: vals(), TRAIN[0]: vals(mem_mib=20), TRAIN[1]: vals(mem_mib=29), TRAIN[2]: vals(mem_mib=30)}
+    e = Engine(cfg, store, FakeMetrics(per, pods), cluster)
+    e.deploy_event("demo", "podinfo", source="poller", now=T(-500))
+    _ship(e, cluster, TRAIN[0], OLD, T(0))  # runs 5 min: "stable" with min runtime 1m
+    _ship(e, cluster, TRAIN[1], TRAIN[0], T(5))  # superseded after 1 min
+    _, job = _ship(e, cluster, TRAIN[2], TRAIN[1], T(6))
+    j = e.run_one("w", now=T(6) + timedelta(seconds=30, minutes=15, milliseconds=1))
+    assert j.id == job.id
+    ls = j.results[0]["analysis"]["vs_last_stable"]
+    assert ls["image"] == TRAIN[0] and ls["verdict"] == "regression" and ls["comparable"] is False
+    assert j.results[0]["analysis"]["verdict"] == "no_significant_change"
+    assert "Informational only" in j.results[0]["text"]
