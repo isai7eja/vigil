@@ -1,0 +1,65 @@
+# Node inspector (plan 2.16 layer 2). Host paths are mounted READ-ONLY; no hostPID, no hostNetwork, not
+# privileged, no container runtime socket, no kubelet credentials, no ServiceAccount token. Everything it
+# reports comes from reading files under these mounts. tests/test_inspector.py asserts this spec.
+apiVersion: apps/v1
+kind: DaemonSet
+metadata: { name: deploy-impact-node-inspector, namespace: deploy-impact, labels: { app: deploy-impact-node-inspector } }
+spec:
+  selector: { matchLabels: { app: deploy-impact-node-inspector } }
+  template:
+    metadata: { labels: { app: deploy-impact-node-inspector } }
+    spec:
+      automountServiceAccountToken: false
+      enableServiceLinks: false
+      hostPID: false
+      hostNetwork: false
+      hostIPC: false
+      tolerations: [{ operator: Exists }]
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 65534
+        runAsGroup: 65534
+        seccompProfile: { type: RuntimeDefault }
+      containers:
+        - name: inspector
+          image: deploy-impact:IMAGE_TAG
+          imagePullPolicy: Never
+          command: [python, -m, deploy_impact.inspector]
+          env:
+            - { name: NODE_NAME, valueFrom: { fieldRef: { fieldPath: spec.nodeName } } }
+            - { name: HOST_ROOT, value: /host }
+            - { name: INSPECTOR_PORT, value: "9102" }
+          ports: [{ name: http, containerPort: 9102 }]
+          readinessProbe: { httpGet: { path: /healthz, port: http }, periodSeconds: 20 }
+          resources:
+            requests: { cpu: 10m, memory: 48Mi }
+            limits: { cpu: 200m, memory: 128Mi }
+          securityContext:
+            privileged: false
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities: { drop: [ALL] }
+          volumeMounts:
+            - { name: proc, mountPath: /host/proc, readOnly: true }
+            - { name: sys, mountPath: /host/sys, readOnly: true }
+            - { name: varlog, mountPath: /host/var/log, readOnly: true }
+            - { name: osrelease, mountPath: /host/etc/os-release, readOnly: true }
+      volumes:
+        - { name: proc, hostPath: { path: /proc, type: Directory } }
+        - { name: sys, hostPath: { path: /sys, type: Directory } }
+        - { name: varlog, hostPath: { path: /var/log, type: Directory } }
+        - { name: osrelease, hostPath: { path: /etc/os-release, type: File } }
+---
+# Only the tool server (deploy-impact pods) and the sandbox may call the inspector.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata: { name: deploy-impact-node-inspector, namespace: deploy-impact }
+spec:
+  podSelector: { matchLabels: { app: deploy-impact-node-inspector } }
+  policyTypes: [Ingress, Egress]
+  ingress:
+    - from:
+        - podSelector: { matchLabels: { app: deploy-impact } }
+        - podSelector: { matchLabels: { app: deploy-impact-sandbox } }
+      ports: [{ port: 9102 }]
+  egress: []

@@ -27,13 +27,43 @@ class MetricsError(Exception):
     pass
 
 
+@dataclass(frozen=True)
+class RangeSeries:
+    """One series of a range query: (unix seconds, value) points, NaN/Inf dropped."""
+
+    labels: dict[str, str]
+    points: list[tuple[float, float]]
+
+
 class MetricsSource(Protocol):
     def query(self, promql: str, at: datetime) -> list[Sample]: ...
+
+
+class RangeSource(Protocol):
+    """Range queries, used only by the agent's `promql_query` tool (checks stay on instant queries)."""
+
+    def query_range(self, promql: str, start: datetime, end: datetime, step_s: int) -> list[RangeSeries]: ...
 
 
 def _key(promql: str, at: datetime) -> str:
     norm = " ".join(promql.split())
     return hashlib.sha256(f"{norm}@{int(at.timestamp())}".encode()).hexdigest()[:24]
+
+
+def _range_key(promql: str, start: datetime, end: datetime, step_s: int) -> str:
+    return _key(f"{promql}|{int(start.timestamp())}|{step_s}", end)
+
+
+def _parse_range(payload: dict[str, Any]) -> list[RangeSeries]:
+    if payload.get("status") != "success":
+        raise MetricsError(f"{payload.get('errorType')}: {payload.get('error')}")
+    out = []
+    for r in payload["data"]["result"]:
+        pts = [(float(t), float(v)) for t, v in r["values"]]
+        out.append(
+            RangeSeries(dict(r["metric"]), [(t, v) for t, v in pts if not (math.isnan(v) or math.isinf(v))])
+        )
+    return out
 
 
 def _parse(payload: dict[str, Any]) -> list[Sample]:
@@ -71,6 +101,26 @@ class PrometheusSource:
         except (ValueError, KeyError) as e:
             raise MetricsError(f"bad prometheus response: {e}; query={promql[:200]}") from e
 
+    def query_range(self, promql: str, start: datetime, end: datetime, step_s: int) -> list[RangeSeries]:
+        try:
+            r = self.client.post(
+                f"{self.url}/api/v1/query_range",
+                data={
+                    "query": promql,
+                    "start": f"{start.timestamp():.3f}",
+                    "end": f"{end.timestamp():.3f}",
+                    "step": str(step_s),
+                },
+            )
+        except httpx.HTTPError as e:
+            raise MetricsError(f"prometheus unreachable: {e}") from e
+        if r.status_code >= 500:
+            raise MetricsError(f"prometheus HTTP {r.status_code}: {r.text[:200]}")
+        try:
+            return _parse_range(r.json())
+        except (ValueError, KeyError) as e:
+            raise MetricsError(f"bad prometheus response: {e}; query={promql[:200]}") from e
+
     def runtime_retention_seconds(self) -> int | None:
         """D5: read Prometheus' configured TSDB retention (None if unknown)."""
         from deploy_impact.config import parse_duration
@@ -102,6 +152,27 @@ class RecordingSource:
         return res
 
 
+class RecordingRangeSource:
+    """Range-query counterpart of RecordingSource (agent tool fixtures)."""
+
+    def __init__(self, inner: RangeSource, path: Path):
+        self.inner, self.path = inner, path
+        self.data: dict[str, dict[str, Any]] = json.loads(path.read_text()) if path.exists() else {}
+
+    def query_range(self, promql: str, start: datetime, end: datetime, step_s: int) -> list[RangeSeries]:
+        res = self.inner.query_range(promql, start, end, step_s)
+        self.data[_range_key(promql, start, end, step_s)] = {
+            "query": " ".join(promql.split()),
+            "start": start.astimezone(UTC).isoformat(),
+            "end": end.astimezone(UTC).isoformat(),
+            "step": step_s,
+            "result": [{"labels": r.labels, "points": r.points} for r in res],
+        }
+        self.path.parent.mkdir(parents=True, exist_ok=True)
+        self.path.write_text(json.dumps(self.data, indent=1, sort_keys=True))
+        return res
+
+
 class FixtureSource:
     """Replays recorded responses. Unknown queries raise, so tests notice query changes."""
 
@@ -113,6 +184,14 @@ class FixtureSource:
         if k not in self.data:
             raise MetricsError(f"no fixture for query at {at.isoformat()}: {' '.join(promql.split())[:300]}")
         return [Sample(r["labels"], r["value"]) for r in self.data[k]["result"]]
+
+    def query_range(self, promql: str, start: datetime, end: datetime, step_s: int) -> list[RangeSeries]:
+        k = _range_key(promql, start, end, step_s)
+        if k not in self.data:
+            raise MetricsError(
+                f"no range fixture for query ending {end.isoformat()}: {' '.join(promql.split())[:300]}"
+            )
+        return [RangeSeries(r["labels"], [(t, v) for t, v in r["points"]]) for r in self.data[k]["result"]]
 
 
 def scalar(samples: list[Sample]) -> float | None:

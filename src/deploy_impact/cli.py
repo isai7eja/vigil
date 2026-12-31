@@ -259,6 +259,14 @@ def cmd_discover(args: argparse.Namespace) -> int:
     return 0
 
 
+def cmd_tools(args: argparse.Namespace) -> int:
+    """MCP tool server for one investigation run (started by the agent harness over stdio)."""
+    from deploy_impact.tools.server import serve
+
+    serve(Path(args.run))
+    return 0
+
+
 def cmd_serve(args: argparse.Namespace) -> int:
     from deploy_impact import service
 
@@ -321,6 +329,10 @@ def main(argv: list[str] | None = None) -> int:
     sc.add_argument("--fixture")
     sc.add_argument("--record")
     sc.set_defaults(fn=cmd_scan)
+
+    tl = sub.add_parser("tools", help="MCP tool server for one investigation run (stdio)")
+    tl.add_argument("--run", required=True, help="run spec JSON written by the harness")
+    tl.set_defaults(fn=cmd_tools)
 
     vr = sub.add_parser("verify-rules", help="recorded deploy_impact:* series vs raw queries (Phase 7.7)")
     vr.add_argument("--namespace", action="append")

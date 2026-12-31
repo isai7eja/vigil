@@ -63,8 +63,20 @@ def oci_revision(image: str | None) -> str | None:
         return None
 
 
+_SHA = re.compile(r"^[0-9a-fA-F]{4,40}$")
+
+
 class GitProvider(Protocol):
     def compare(self, old_sha: str, new_sha: str) -> dict[str, Any]: ...
+    def read_file(self, sha: str, path: str, max_bytes: int) -> str: ...
+
+
+def check_ref(sha: str, path: str | None = None) -> None:
+    """Agent-supplied refs: hex SHAs only, relative paths without `..` (no option or path injection)."""
+    if not _SHA.match(sha):
+        raise ValueError(f"not a commit sha: {sha!r}")
+    if path is not None and (path.startswith(("/", "-")) or ".." in path.split("/") or not path):
+        raise ValueError(f"invalid repository path: {path!r}")
 
 
 class LocalGitProvider:
@@ -87,6 +99,10 @@ class LocalGitProvider:
         ]
         files = [f for f in self._git("diff", "--name-only", old_sha, new_sha).splitlines() if f]
         return {"commits": commits, "files": files, "url": None}
+
+    def read_file(self, sha: str, path: str, max_bytes: int) -> str:
+        check_ref(sha, path)
+        return self._git("show", f"{sha}:{path}")[:max_bytes]
 
 
 class GitHubProvider:
@@ -131,6 +147,21 @@ class GitHubProvider:
             if pr.status_code == 200:
                 prs += [p["number"] for p in pr.json()]
         return {"commits": commits, "files": files, "url": d.get("html_url"), "pr_numbers": sorted(set(prs))}
+
+    def read_file(self, sha: str, path: str, max_bytes: int) -> str:
+        check_ref(sha, path)
+        h = {"Accept": "application/vnd.github.raw+json"}
+        if self.token:
+            h["Authorization"] = f"Bearer {self.token}"
+        r = httpx.get(
+            f"{self.api}/repos/{self.repo}/contents/{path}",
+            params={"ref": sha},
+            headers=h,
+            timeout=15,
+            trust_env=False,
+        )
+        r.raise_for_status()
+        return r.text[:max_bytes]
 
 
 def make_provider(cfg: Config, repo: str | None = None) -> GitProvider | None:

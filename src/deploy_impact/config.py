@@ -279,6 +279,29 @@ class InvestigationsCfg(Strict):
     daily_budget_usd: float = 20.00
     allow_adhoc_scripts: bool = True
     timeout: str = "10m"
+    # tool server limits (plan 2.11 / 2.16)
+    cluster_wide_metric_prefixes: list[str] = Field(
+        default_factory=lambda: ["node_", "kube_node_", "machine_"]
+    )
+    promql_max_points: int = 11000
+    promql_default_range: str = "1h"
+    promql_min_step_s: int = 15
+    tool_timeout_s: int = 30
+    tool_max_output_bytes: int = 65536
+    git_max_files: int = 50
+    git_max_file_bytes: int = 32768
+    agent_kubeconfig: str | None = (
+        None  # kubeconfig of the read-only agent ServiceAccount; None = in-cluster SA
+    )
+    node_inspector_namespace: str = "deploy-impact"
+    node_inspector_label: str = "app=deploy-impact-node-inspector"
+    node_inspector_port: int = 9102
+    node_inspector_urls: dict[str, str] = Field(
+        default_factory=dict
+    )  # node -> URL override (dev port-forwards)
+    # evidence validator (plan 2.9)
+    number_tolerance: float = 0.01
+    text_number_exempt_max_int: int = 10
 
     @field_validator("triggers")
     @classmethod
