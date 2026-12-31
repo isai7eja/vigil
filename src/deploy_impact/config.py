@@ -1,0 +1,322 @@
+"""Task-spec config: load, validate (clear errors), hot-reload on file change."""
+
+from __future__ import annotations
+
+import os
+import re
+import threading
+from pathlib import Path
+from typing import Any, Literal
+
+import yaml
+from croniter import croniter
+from pydantic import BaseModel, ConfigDict, Field, ValidationError, field_validator, model_validator
+
+DURATION_RE = re.compile(r"^(\d+)([smhdw])$")
+UNIT_SECONDS = {"s": 1, "m": 60, "h": 3600, "d": 86400, "w": 604800}
+
+DEPLOY_CHECKS = {
+    "cpu_per_request",
+    "memory_per_request",
+    "latency_p95",
+    "error_rate",
+    "throttling",
+    "restarts_oom",
+}
+PERIODIC_CHECKS = {
+    "utilization_vs_requests",
+    "growth_trend",
+    "storage_fill_forecast",
+    "restarts_oom",
+    "deploy_verdicts_summary",
+    "top_waste",
+    "right_sizing",
+    "cost_waste",
+}
+PUBLISHERS = {"stdout", "file", "slack", "jira", "github_pr"}
+
+
+def parse_duration(value: str | int) -> int:
+    """'15m' -> 900 seconds."""
+    if isinstance(value, int):
+        return value
+    m = DURATION_RE.match(value.strip())
+    if not m:
+        raise ValueError(f"invalid duration {value!r}; use e.g. 30s, 15m, 1h, 7d")
+    return int(m.group(1)) * UNIT_SECONDS[m.group(2)]
+
+
+def fmt_duration(seconds: int) -> str:
+    for unit in ("w", "d", "h", "m"):
+        if seconds % UNIT_SECONDS[unit] == 0 and seconds >= UNIT_SECONDS[unit]:
+            return f"{seconds // UNIT_SECONDS[unit]}{unit}"
+    return f"{seconds}s"
+
+
+class Strict(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+
+class MetricsCfg(Strict):
+    url: str
+    rate_window: str = "5m"
+    step: str = "1m"
+    timeout_s: float = 30.0
+
+
+class TrafficProfile(Strict):
+    per_pod: bool
+    requests: str
+    errors: str
+    latency_p95: str
+
+
+class TrafficCfg(Strict):
+    default: str
+    profiles: dict[str, TrafficProfile]
+    assign: dict[str, str] = Field(default_factory=dict)
+
+    @model_validator(mode="after")
+    def _known_profiles(self) -> TrafficCfg:
+        for name in [self.default, *self.assign.values()]:
+            if name not in self.profiles:
+                raise ValueError(f"traffic profile {name!r} is not defined in traffic.profiles")
+        return self
+
+    def profile_for(self, namespace: str, deployment: str) -> TrafficProfile:
+        return self.profiles[self.assign.get(f"{namespace}/{deployment}", self.default)]
+
+
+class Thresholds(Strict):
+    cpu_per_request_pct: float = 10
+    memory_per_pod_pct: float = 10
+    latency_p95_pct: float = 15
+    error_rate_pp: float = 0.5
+    throttling_pp: float = 5
+    early_warning_multiplier: float = 2
+
+
+class DeployOverride(Strict):
+    checkpoints: list[str] | None = None
+    min_requests: int | None = None
+
+
+class DeployReviewCfg(Strict):
+    enabled: bool = True
+    checkpoints: list[str]
+    min_requests: int = 2000
+    warmup: str = (
+        "2m"  # excluded from the candidate window: young pods (cold caches, small heaps) skew results
+    )
+    compare: list[Literal["old_vs_new_image", "same_window_last_week"]]
+    checks: list[str]
+    final_checkpoint_extras: list[str] = Field(default_factory=list)
+    publish: list[str]
+    overrides: dict[str, DeployOverride] = Field(default_factory=dict)
+
+    @field_validator("checkpoints")
+    @classmethod
+    def _cp(cls, v: list[str]) -> list[str]:
+        secs = [parse_duration(x) for x in v]
+        if secs != sorted(secs) or len(set(secs)) != len(secs):
+            raise ValueError("checkpoints must be strictly increasing")
+        return v
+
+    @field_validator("checks")
+    @classmethod
+    def _checks(cls, v: list[str]) -> list[str]:
+        unknown = set(v) - DEPLOY_CHECKS
+        if unknown:
+            raise ValueError(f"unknown deploy checks {sorted(unknown)}; known: {sorted(DEPLOY_CHECKS)}")
+        return v
+
+    @field_validator("publish")
+    @classmethod
+    def _pub(cls, v: list[str]) -> list[str]:
+        unknown = set(v) - PUBLISHERS
+        if unknown:
+            raise ValueError(f"unknown publishers {sorted(unknown)}")
+        return v
+
+    def for_target(self, namespace: str, deployment: str) -> tuple[list[int], int]:
+        o = self.overrides.get(f"{namespace}/{deployment}") or self.overrides.get(namespace)
+        cps = (o.checkpoints if o and o.checkpoints else None) or self.checkpoints
+        mr = o.min_requests if o and o.min_requests is not None else self.min_requests
+        return [parse_duration(c) for c in cps], mr
+
+
+class Scope(Strict):
+    namespaces: list[str] = Field(default_factory=lambda: ["*"])
+    deployments: list[str] | None = None
+
+
+class PeriodicReportCfg(Strict):
+    name: str
+    schedule: str
+    scope: Scope = Field(default_factory=Scope)
+    window: str
+    checks: list[str]
+    publish: list[str]
+    focus: str | None = None
+
+    @field_validator("schedule")
+    @classmethod
+    def _cron(cls, v: str) -> str:
+        if not croniter.is_valid(v):
+            raise ValueError(f"invalid cron expression {v!r}")
+        return v
+
+    @field_validator("window")
+    @classmethod
+    def _win(cls, v: str) -> str:
+        parse_duration(v)
+        return v
+
+    @field_validator("checks")
+    @classmethod
+    def _checks(cls, v: list[str]) -> list[str]:
+        unknown = set(v) - PERIODIC_CHECKS
+        if unknown:
+            raise ValueError(f"unknown periodic checks {sorted(unknown)}; known: {sorted(PERIODIC_CHECKS)}")
+        return v
+
+
+class RightSizingCfg(Strict):
+    request_quantile: float = 0.95
+    request_headroom: float = 1.2
+    limit_headroom: float = 1.3
+
+
+class CostCfg(Strict):
+    usd_per_vcpu_hour: float = 0.04
+    usd_per_gb_hour: float = 0.005
+    placeholder: bool = True
+
+
+class GitCfg(Strict):
+    provider: Literal["github", "local", "none"] = "none"
+    local_path: str = ""
+    github_repo: str = ""
+    github_api: str = "https://api.github.com"
+    jira_key_regex: str = r"\b[A-Z][A-Z0-9]+-[0-9]+\b"
+
+
+class PublisherCfg(BaseModel):
+    model_config = ConfigDict(extra="allow")
+    enabled: bool = True
+
+
+class DevCfg(Strict):
+    time_scale: float = 1.0
+
+
+class Config(Strict):
+    cluster: str
+    narrator: Literal["template", "claude_code", "api"] = "template"
+    narrator_model: str = "haiku"
+    exclude_namespaces: list[str] = Field(default_factory=list)
+    metrics: MetricsCfg
+    traffic: TrafficCfg
+    thresholds: Thresholds = Field(default_factory=Thresholds)
+    deploy_review: DeployReviewCfg
+    periodic_reports: list[PeriodicReportCfg] = Field(default_factory=list)
+    right_sizing: RightSizingCfg = Field(default_factory=RightSizingCfg)
+    cost: CostCfg = Field(default_factory=CostCfg)
+    image_sha_regex: str = r"^v?[0-9]+\.[0-9]+\.[0-9]+-(?P<sha>[0-9a-f]{7,40})$"
+    git: GitCfg = Field(default_factory=GitCfg)
+    publishers: dict[str, PublisherCfg] = Field(default_factory=dict)
+    dev: DevCfg = Field(default_factory=DevCfg)
+
+    @field_validator("image_sha_regex")
+    @classmethod
+    def _re(cls, v: str) -> str:
+        rx = re.compile(v)
+        if "sha" not in rx.groupindex:
+            raise ValueError("image_sha_regex must contain a named group (?P<sha>...)")
+        return v
+
+    @model_validator(mode="after")
+    def _unique_reports(self) -> Config:
+        names = [r.name for r in self.periodic_reports]
+        if len(names) != len(set(names)):
+            raise ValueError("periodic_reports names must be unique")
+        return self
+
+    def report(self, name: str) -> PeriodicReportCfg:
+        for r in self.periodic_reports:
+            if r.name == name:
+                return r
+        raise KeyError(name)
+
+    def scaled(self, seconds: int) -> float:
+        """Real wall-clock delay for a nominal duration (dev time_scale)."""
+        return seconds / max(self.dev.time_scale, 1e-9)
+
+
+class ConfigError(Exception):
+    pass
+
+
+def _merge(base: Any, over: Any) -> Any:
+    if isinstance(base, dict) and isinstance(over, dict):
+        out = dict(base)
+        for k, v in over.items():
+            out[k] = _merge(base.get(k), v) if k in base else v
+        return out
+    return over
+
+
+def _read(p: Path, depth: int = 0) -> Any:
+    try:
+        raw: Any = yaml.safe_load(p.read_text())
+    except FileNotFoundError as e:
+        raise ConfigError(f"config file not found: {p}") from e
+    except yaml.YAMLError as e:
+        raise ConfigError(f"{p}: invalid YAML: {e}") from e
+    if isinstance(raw, dict) and "base" in raw:
+        if depth > 3:
+            raise ConfigError(f"{p}: base: chain too deep")
+        base = _read(p.parent / raw.pop("base"), depth + 1)
+        raw = _merge(base, raw)
+    return raw
+
+
+def load_config(path: str | os.PathLike[str]) -> Config:
+    """Load + validate. A file may start with `base: other.yaml` and override keys (deep merge)."""
+    p = Path(path)
+    raw = _read(p)
+    try:
+        return Config.model_validate(raw or {})
+    except ValidationError as e:
+        lines = [f"{p}: invalid config:"]
+        for err in e.errors():
+            loc = ".".join(str(x) for x in err["loc"])
+            lines.append(f"  - {loc}: {err['msg']}")
+        raise ConfigError("\n".join(lines)) from e
+
+
+class ConfigHolder:
+    """Holds the current config; reloads when the file's mtime changes. A bad edit keeps the old config."""
+
+    def __init__(self, path: str | os.PathLike[str]):
+        self.path = Path(path)
+        self._lock = threading.Lock()
+        self._cfg = load_config(self.path)
+        self._mtime = self.path.stat().st_mtime
+        self.last_error: str | None = None
+
+    def get(self) -> Config:
+        try:
+            mtime = self.path.stat().st_mtime
+        except OSError:
+            return self._cfg
+        if mtime != self._mtime:
+            with self._lock:
+                if mtime != self._mtime:
+                    try:
+                        self._cfg = load_config(self.path)
+                        self.last_error = None
+                    except ConfigError as e:
+                        self.last_error = str(e)
+                    self._mtime = mtime
+        return self._cfg

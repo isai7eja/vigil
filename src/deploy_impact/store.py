@@ -1,0 +1,361 @@
+"""Job store (Postgres 16; SQLite only for unit tests). Jobs are rows: restarts lose nothing.
+
+Claiming: `SELECT ... FOR UPDATE SKIP LOCKED` + a lease, so two workers never run the same job and a job whose
+worker died is picked up again after the lease expires.
+"""
+
+from __future__ import annotations
+
+import uuid
+from datetime import UTC, datetime, timedelta
+from typing import Any
+
+from sqlalchemy import (
+    JSON,
+    DateTime,
+    Index,
+    Integer,
+    String,
+    Text,
+    create_engine,
+    func,
+    or_,
+    select,
+    text,
+    update,
+)
+from sqlalchemy.dialects.postgresql import JSONB
+from sqlalchemy.exc import IntegrityError
+from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column, sessionmaker
+from sqlalchemy.types import TypeDecorator
+
+JSONType = JSON().with_variant(JSONB(), "postgresql")
+
+DEPLOY_ACTIVE = ("waiting_for_rollout", "observing")
+DEPLOY_FINAL = ("completed", "superseded", "rolled_back", "insufficient_data")
+REPORT_ACTIVE = ("scheduled", "running")
+ACTIVE_STATES = DEPLOY_ACTIVE + REPORT_ACTIVE
+LEASE = timedelta(minutes=5)
+
+
+class UTCDateTime(TypeDecorator):
+    """Always timezone-aware UTC in Python, whatever the backend stores."""
+
+    impl = DateTime(timezone=True)
+    cache_ok = True
+
+    def process_bind_param(self, value, dialect):
+        if value is not None and value.tzinfo is None:
+            value = value.replace(tzinfo=UTC)
+        return value
+
+    def process_result_value(self, value, dialect):
+        if value is not None and value.tzinfo is None:
+            value = value.replace(tzinfo=UTC)
+        return value
+
+
+def utcnow() -> datetime:
+    return datetime.now(UTC)
+
+
+class Base(DeclarativeBase):
+    pass
+
+
+class Job(Base):
+    __tablename__ = "jobs"
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=lambda: str(uuid.uuid4()))
+    type: Mapped[str] = mapped_column(String(32))  # deploy_review | periodic_report
+    dedupe_key: Mapped[str] = mapped_column(String(512))
+    spec: Mapped[dict] = mapped_column(JSONType, default=dict)
+    scope: Mapped[dict] = mapped_column(JSONType, default=dict)
+    state: Mapped[str] = mapped_column(String(32))
+    next_run_at: Mapped[datetime | None] = mapped_column(UTCDateTime(), nullable=True)
+    attempts: Mapped[int] = mapped_column(Integer, default=0)
+    results: Mapped[list] = mapped_column(JSONType, default=list)
+    error: Mapped[str | None] = mapped_column(Text, nullable=True)
+    lease_owner: Mapped[str | None] = mapped_column(String(128), nullable=True)
+    lease_until: Mapped[datetime | None] = mapped_column(UTCDateTime(), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(UTCDateTime(), default=utcnow)
+    updated_at: Mapped[datetime] = mapped_column(UTCDateTime(), default=utcnow, onupdate=utcnow)
+    finished_at: Mapped[datetime | None] = mapped_column(UTCDateTime(), nullable=True)
+    verdict: Mapped[str | None] = mapped_column(String(32), nullable=True)
+    source: Mapped[str | None] = mapped_column(
+        String(32), nullable=True
+    )  # argo_webhook | ci | poller | scheduler
+    # deploy_review
+    cluster: Mapped[str | None] = mapped_column(String(128), nullable=True)
+    namespace: Mapped[str | None] = mapped_column(String(253), nullable=True)
+    deployment: Mapped[str | None] = mapped_column(String(253), nullable=True)
+    argo_app: Mapped[str | None] = mapped_column(String(253), nullable=True)
+    old_image: Mapped[str | None] = mapped_column(String(512), nullable=True)
+    new_image: Mapped[str | None] = mapped_column(String(512), nullable=True)
+    gitops_revision: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    old_source_sha: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    new_source_sha: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    sync_at: Mapped[datetime | None] = mapped_column(UTCDateTime(), nullable=True)
+    rollout_started_at: Mapped[datetime | None] = mapped_column(UTCDateTime(), nullable=True)
+    rollout_completed_at: Mapped[datetime | None] = mapped_column(UTCDateTime(), nullable=True)
+    checkpoint_index: Mapped[int] = mapped_column(Integer, default=0)
+    # periodic_report
+    report_name: Mapped[str | None] = mapped_column(String(128), nullable=True)
+    scheduled_for: Mapped[datetime | None] = mapped_column(UTCDateTime(), nullable=True)
+
+    __table_args__ = (
+        Index("ix_jobs_due", "next_run_at"),
+        Index("ix_jobs_target", "namespace", "deployment"),
+        # One active job per dedupe key (deploy: cluster/ns/deployment/new_image; report: name/fire time).
+        Index(
+            "ux_jobs_active_dedupe",
+            "dedupe_key",
+            unique=True,
+            postgresql_where=text("state IN ('waiting_for_rollout','observing','scheduled','running')"),
+            sqlite_where=text("state IN ('waiting_for_rollout','observing','scheduled','running')"),
+        ),
+    )
+
+    def as_dict(self) -> dict[str, Any]:
+        d = {c.name: getattr(self, c.name) for c in self.__table__.columns}
+        return {k: (v.isoformat() if isinstance(v, datetime) else v) for k, v in d.items()}
+
+
+class Event(Base):
+    __tablename__ = "events"
+    uid: Mapped[str] = mapped_column(String(200), primary_key=True)
+    namespace: Mapped[str] = mapped_column(String(253))
+    kind: Mapped[str] = mapped_column(String(64))
+    name: Mapped[str] = mapped_column(String(253))
+    deployment: Mapped[str | None] = mapped_column(String(253), nullable=True)
+    reason: Mapped[str] = mapped_column(String(128))
+    type: Mapped[str] = mapped_column(String(32), default="Normal")
+    message: Mapped[str] = mapped_column(Text, default="")
+    count: Mapped[int] = mapped_column(Integer, default=1)
+    first_seen: Mapped[datetime] = mapped_column(UTCDateTime())
+    last_seen: Mapped[datetime] = mapped_column(UTCDateTime())
+    __table_args__ = (
+        Index("ix_events_time", "last_seen"),
+        Index("ix_events_target", "namespace", "deployment"),
+    )
+
+
+class KV(Base):
+    __tablename__ = "kv_state"
+    key: Mapped[str] = mapped_column(String(300), primary_key=True)
+    value: Mapped[dict] = mapped_column(JSONType, default=dict)
+    updated_at: Mapped[datetime] = mapped_column(UTCDateTime(), default=utcnow, onupdate=utcnow)
+
+
+class Store:
+    def __init__(self, url: str, create: bool = False):
+        self.engine = create_engine(url, pool_pre_ping=True, future=True)
+        self.Session = sessionmaker(self.engine, expire_on_commit=False)
+        self.is_pg = self.engine.dialect.name == "postgresql"
+        if create:
+            Base.metadata.create_all(self.engine)
+
+    # ---------- generic ----------
+
+    def get(self, job_id: str) -> Job | None:
+        with self.Session() as s:
+            return s.get(Job, job_id)
+
+    def insert_job(self, **fields) -> Job | None:
+        """Insert; returns None if an active job with the same dedupe_key exists (race-safe via unique index)."""
+        with self.Session() as s:
+            j = Job(**fields)
+            s.add(j)
+            try:
+                s.commit()
+            except IntegrityError:
+                s.rollback()
+                return None
+            return j
+
+    def active_jobs_for(self, namespace: str, deployment: str) -> list[Job]:
+        with self.Session() as s:
+            return list(
+                s.scalars(
+                    select(Job)
+                    .where(
+                        Job.type == "deploy_review", Job.namespace == namespace, Job.deployment == deployment
+                    )
+                    .where(Job.state.in_(DEPLOY_ACTIVE))
+                    .order_by(Job.created_at)
+                )
+            )
+
+    def latest_deploy_job(self, namespace: str, deployment: str) -> Job | None:
+        with self.Session() as s:
+            return s.scalars(
+                select(Job)
+                .where(Job.type == "deploy_review", Job.namespace == namespace, Job.deployment == deployment)
+                .order_by(Job.created_at.desc())
+                .limit(1)
+            ).first()
+
+    def find_active(self, dedupe_key: str) -> Job | None:
+        with self.Session() as s:
+            return s.scalars(
+                select(Job).where(Job.dedupe_key == dedupe_key, Job.state.in_(ACTIVE_STATES))
+            ).first()
+
+    def list_jobs(self, limit: int = 50, type_: str | None = None) -> list[Job]:
+        with self.Session() as s:
+            q = select(Job).order_by(Job.created_at.desc()).limit(limit)
+            if type_:
+                q = q.where(Job.type == type_)
+            return list(s.scalars(q))
+
+    def claim_due(self, owner: str, now: datetime | None = None) -> Job | None:
+        """Atomically claim one due job. SKIP LOCKED: concurrent workers never get the same row."""
+        now = now or utcnow()
+        with self.Session() as s, s.begin():
+            q = (
+                select(Job)
+                .where(Job.state.in_(ACTIVE_STATES), Job.next_run_at <= now)
+                .where(or_(Job.lease_until.is_(None), Job.lease_until < now))
+                .order_by(Job.next_run_at)
+                .limit(1)
+            )
+            if self.is_pg:
+                q = q.with_for_update(skip_locked=True)
+            j = s.scalars(q).first()
+            if j is None:
+                return None
+            if not self.is_pg:  # SQLite: emulate with a conditional update
+                n = s.execute(
+                    update(Job)
+                    .where(Job.id == j.id, or_(Job.lease_until.is_(None), Job.lease_until < now))
+                    .values(lease_owner=owner, lease_until=now + LEASE)
+                ).rowcount
+                if n != 1:
+                    return None
+            else:
+                j.lease_owner, j.lease_until = owner, now + LEASE
+            s.flush()
+            s.refresh(j)
+            return j
+
+    def save(self, job: Job, release: bool = True, **changes) -> Job:
+        """Persist changes made by the lease owner; optionally release the lease."""
+        with self.Session() as s, s.begin():
+            j = s.get(Job, job.id, with_for_update=self.is_pg)
+            if j is None:
+                raise LookupError(job.id)
+            for k, v in changes.items():
+                setattr(j, k, v)
+            if release:
+                j.lease_owner, j.lease_until = None, None
+            s.flush()
+            s.refresh(j)
+            return j
+
+    def transition_if_active(self, job_id: str, new_state: str, note: str) -> bool:
+        """Used by intake (supersede/rollback): only moves jobs that are still active. Keeps partial results."""
+        with self.Session() as s, s.begin():
+            j = s.get(Job, job_id, with_for_update=self.is_pg)
+            if j is None or j.state not in DEPLOY_ACTIVE:
+                return False
+            j.state = new_state
+            j.finished_at = utcnow()
+            j.next_run_at = None
+            j.error = note
+            return True
+
+    # ---------- kv ----------
+
+    def kv_get(self, key: str) -> dict | None:
+        with self.Session() as s:
+            r = s.get(KV, key)
+            return r.value if r else None
+
+    def kv_set(self, key: str, value: dict) -> None:
+        with self.Session() as s, s.begin():
+            r = s.get(KV, key)
+            if r:
+                r.value = value
+            else:
+                s.add(KV(key=key, value=value))
+
+    # ---------- events ----------
+
+    def upsert_event(self, **e) -> None:
+        with self.Session() as s, s.begin():
+            r = s.get(Event, e["uid"])
+            if r is None:
+                s.add(Event(**e))
+            else:
+                r.count = max(r.count, e.get("count", 1))
+                r.last_seen = max(r.last_seen, e["last_seen"])
+                r.message = e.get("message", r.message)
+
+    def events_between(
+        self,
+        start: datetime,
+        end: datetime,
+        reasons: list[str],
+        namespace: str | None = None,
+        deployment: str | None = None,
+    ) -> list[dict]:
+        with self.Session() as s:
+            q = select(Event).where(
+                Event.last_seen >= start, Event.first_seen <= end, Event.reason.in_(reasons)
+            )
+            if namespace:
+                q = q.where(Event.namespace == namespace)
+            if deployment:
+                q = q.where(Event.deployment == deployment)
+            return [
+                {
+                    "namespace": e.namespace,
+                    "pod": e.name,
+                    "deployment": e.deployment,
+                    "reason": e.reason,
+                    "message": e.message,
+                    "count": e.count,
+                    "first_seen": e.first_seen.isoformat(),
+                    "last_seen": e.last_seen.isoformat(),
+                }
+                for e in s.scalars(q.order_by(Event.last_seen))
+            ]
+
+    def prune_events(self, older_than: datetime) -> int:
+        with self.Session() as s, s.begin():
+            return s.query(Event).filter(Event.last_seen < older_than).delete()
+
+    # ---------- report helpers (periodic.ReportStore) ----------
+
+    def deploy_verdicts_between(self, start: datetime, end: datetime) -> list[dict]:
+        with self.Session() as s:
+            q = (
+                select(Job)
+                .where(Job.type == "deploy_review", Job.finished_at >= start, Job.finished_at <= end)
+                .order_by(Job.finished_at)
+            )
+            return [
+                {
+                    "deployment": f"{j.namespace}/{j.deployment}",
+                    "new_image": j.new_image,
+                    "state": j.state,
+                    "verdict": j.verdict,
+                    "finished_at": j.finished_at.isoformat() if j.finished_at else None,
+                    "job_id": j.id,
+                }
+                for j in s.scalars(q)
+            ]
+
+    def current_version_since(self, namespace: str, deployment: str) -> datetime | None:
+        j = self.latest_deploy_job(namespace, deployment)
+        if j and j.state != "rolled_back":
+            return j.rollout_completed_at or j.sync_at or j.created_at
+        return None
+
+    def count_jobs(self) -> dict[str, int]:
+        with self.Session() as s:
+            return {
+                f"{t}:{st}": n
+                for t, st, n in s.execute(
+                    select(Job.type, Job.state, func.count()).group_by(Job.type, Job.state)
+                )
+            }

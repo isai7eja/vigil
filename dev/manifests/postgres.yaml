@@ -1,0 +1,43 @@
+# Job store for deploy-impact (dev). Credentials are dev-only; production uses a managed secret.
+apiVersion: v1
+kind: Namespace
+metadata: { name: deploy-impact }
+---
+apiVersion: v1
+kind: Secret
+metadata: { name: deploy-impact-db, namespace: deploy-impact }
+stringData:
+  POSTGRES_USER: deploy_impact
+  POSTGRES_PASSWORD: dev-only-not-secret
+  POSTGRES_DB: deploy_impact
+  DATABASE_URL: postgresql+psycopg://deploy_impact:dev-only-not-secret@postgres.deploy-impact.svc:5432/deploy_impact
+---
+apiVersion: apps/v1
+kind: StatefulSet
+metadata: { name: postgres, namespace: deploy-impact }
+spec:
+  serviceName: postgres
+  replicas: 1
+  selector: { matchLabels: { app: postgres } }
+  template:
+    metadata: { labels: { app: postgres } }
+    spec:
+      containers:
+        - name: postgres
+          image: postgres:16-alpine
+          envFrom: [{ secretRef: { name: deploy-impact-db } }]
+          env: [{ name: PGDATA, value: /var/lib/postgresql/data/pgdata }]
+          ports: [{ containerPort: 5432 }]
+          readinessProbe: { exec: { command: [pg_isready, -U, deploy_impact] }, periodSeconds: 5 }
+          resources: { requests: { cpu: 20m, memory: 64Mi }, limits: { memory: 256Mi } }
+          volumeMounts: [{ name: data, mountPath: /var/lib/postgresql/data }]
+  volumeClaimTemplates:
+    - metadata: { name: data }
+      spec: { accessModes: [ReadWriteOnce], resources: { requests: { storage: 1Gi } } }
+---
+apiVersion: v1
+kind: Service
+metadata: { name: postgres, namespace: deploy-impact }
+spec:
+  selector: { app: postgres }
+  ports: [{ port: 5432 }]

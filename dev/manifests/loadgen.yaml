@@ -1,0 +1,45 @@
+# Constant-rate traffic for the demo app through ingress-nginx (so ingress AND podinfo metrics see it).
+# ~10 req/s with a slow ±40% wave (period 1h) so time-of-day-like variation exists; 0.5% 5xx.
+apiVersion: v1
+kind: Namespace
+metadata: { name: loadgen }
+---
+apiVersion: v1
+kind: ConfigMap
+metadata: { name: k6-script, namespace: loadgen }
+data:
+  script.js: |
+    import http from 'k6/http';
+    export const options = {
+      discardResponseBodies: true,
+      scenarios: { wave: { executor: 'constant-arrival-rate', rate: 10, timeUnit: '1s',
+                           duration: '8760h', preAllocatedVUs: 10, maxVUs: 40 } },
+    };
+    const H = { headers: { Host: 'podinfo.local' } };
+    const BASE = 'http://ingress-nginx-controller.ingress-nginx.svc';
+    export default function () {
+      // wave: skip a share of iterations to modulate effective rate between 6 and 10 rps
+      const phase = (Date.now() / 3600000) * 2 * Math.PI;
+      if (Math.random() > 0.8 + 0.2 * Math.sin(phase)) return;
+      const r = Math.random();
+      if (r < 0.005) http.get(`${BASE}/status/500`, H);
+      else if (r < 0.10) http.get(`${BASE}/delay/0`, H);
+      else http.get(`${BASE}/api/info`, H);
+    }
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata: { name: k6, namespace: loadgen }
+spec:
+  replicas: 1
+  selector: { matchLabels: { app: k6 } }
+  template:
+    metadata: { labels: { app: k6 } }
+    spec:
+      containers:
+        - name: k6
+          image: grafana/k6:1.4.0
+          args: [run, --quiet, --no-summary, /scripts/script.js]
+          volumeMounts: [{ name: s, mountPath: /scripts }]
+          resources: { requests: { cpu: 50m, memory: 64Mi }, limits: { memory: 256Mi } }
+      volumes: [{ name: s, configMap: { name: k6-script } }]

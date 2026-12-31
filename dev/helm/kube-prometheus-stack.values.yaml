@@ -1,0 +1,32 @@
+# Minimal kube-prometheus-stack for kind. Grafana/Alertmanager off (not needed by the service, saves ~400MiB).
+grafana: { enabled: false }
+alertmanager: { enabled: false }
+kubeControllerManager: { enabled: false }
+kubeScheduler: { enabled: false }
+kubeEtcd: { enabled: false }
+kubeProxy: { enabled: false }
+defaultRules: { create: false }
+prometheus:
+  prometheusSpec:
+    scrapeInterval: 30s
+    evaluationInterval: 30s
+    retention: 15d
+    serviceMonitorSelectorNilUsesHelmValues: false
+    podMonitorSelectorNilUsesHelmValues: false
+    ruleSelectorNilUsesHelmValues: false
+    resources:
+      requests: { cpu: 100m, memory: 400Mi }
+      limits: { memory: 1Gi }
+prometheusOperator:
+  resources:
+    requests: { cpu: 20m, memory: 64Mi }
+kube-state-metrics:
+  resources:
+    requests: { cpu: 10m, memory: 48Mi }
+  # image label + owner metrics are on by default; also export deployment/pod labels we need
+  metricLabelsAllowlist:
+    - pods=[app,app.kubernetes.io/name,app.kubernetes.io/version]
+    - deployments=[app,app.kubernetes.io/name]
+prometheus-node-exporter:
+  resources:
+    requests: { cpu: 10m, memory: 24Mi }

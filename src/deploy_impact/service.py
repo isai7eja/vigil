@@ -1,0 +1,186 @@
+"""Service processes: api, scheduler, worker, collector, poller (or `all` in one process for local runs)."""
+
+from __future__ import annotations
+
+import logging
+import os
+import signal
+import socket
+import threading
+import time
+
+from .config import ConfigHolder
+from .engine import Engine, K8sClusterView
+from .metrics import PrometheusSource
+from .store import Store
+
+log = logging.getLogger(__name__)
+STOP = threading.Event()
+SCHED_INTERVAL_S = 30
+WORKER_IDLE_S = 5
+POLL_INTERVAL_S = 120
+
+
+def _stop(*_):
+    STOP.set()
+
+
+def build(config_path: str) -> tuple[ConfigHolder, Engine]:
+    from .k8s import load_kube
+
+    holder = ConfigHolder(config_path)
+    cfg = holder.get()
+    store = Store(os.environ.get("DATABASE_URL", "sqlite:///dev/.state/deploy-impact.db"))
+    prom = PrometheusSource(os.environ.get("PROMETHEUS_URL") or cfg.metrics.url, cfg.metrics.timeout_s)
+    load_kube()
+    return holder, Engine(holder, store, prom, K8sClusterView())
+
+
+def check_retention(holder: ConfigHolder, prom: PrometheusSource) -> None:
+    """D5: warn (and the analyzer caps) when Prometheus keeps less than the longest configured window."""
+    from .config import parse_duration
+
+    ret = prom.runtime_retention_seconds()
+    cfg = holder.get()
+    longest = max(
+        [parse_duration(c) for c in cfg.deploy_review.checkpoints]
+        + [parse_duration(r.window) * 2 for r in cfg.periodic_reports]
+    )
+    if ret is None:
+        log.warning("could not read Prometheus retention; assuming 15d")
+    elif ret < longest:
+        log.warning(
+            "Prometheus retention %ss < longest window %ss: long windows will be capped by available data",
+            ret,
+            longest,
+        )
+    else:
+        log.info("Prometheus retention %ss covers the longest window %ss", ret, longest)
+
+
+def scheduler_loop(engine: Engine) -> None:
+    while not STOP.is_set():
+        try:
+            for j in engine.materialize_reports():
+                log.info("scheduled report %s at %s", j.report_name, j.scheduled_for)
+            if engine._cfg.last_error:
+                log.error("config reload failed, keeping previous config: %s", engine._cfg.last_error)
+        except Exception:
+            log.exception("scheduler tick failed")
+        STOP.wait(SCHED_INTERVAL_S)
+
+
+def worker_loop(engine: Engine) -> None:
+    owner = f"{socket.gethostname()}-{os.getpid()}"
+    while not STOP.is_set():
+        try:
+            j = engine.run_one(owner)
+        except Exception:
+            log.exception("worker tick failed")
+            j = None
+        if j is None:
+            STOP.wait(WORKER_IDLE_S)
+        else:
+            log.info("ran job %s (%s) → %s next=%s", j.id, j.type, j.state, j.next_run_at)
+
+
+def poller_loop(engine: Engine) -> None:
+    """Fallback for missed webhooks: every 2 min, list Argo Applications and their Deployments."""
+    from kubernetes import client
+
+    co = client.CustomObjectsApi()
+    ns = os.environ.get("ARGOCD_NAMESPACE", "argocd")
+    while not STOP.is_set():
+        try:
+            apps = co.list_namespaced_custom_object("argoproj.io", "v1alpha1", ns, "applications")["items"]
+            for a in apps:
+                status = a.get("status", {})
+                rev = (status.get("sync") or {}).get("revision")
+                dest_ns = a["spec"].get("destination", {}).get("namespace")
+                for r in status.get("resources", []):
+                    if r.get("kind") != "Deployment":
+                        continue
+                    action, job = engine.deploy_event(
+                        r.get("namespace") or dest_ns,
+                        r["name"],
+                        None,
+                        source="poller",
+                        argo_app=a["metadata"]["name"],
+                        gitops_revision=rev,
+                    )
+                    if action == "created":
+                        log.warning(
+                            "poller created job %s for %s/%s (webhook missed?)",
+                            job.id,
+                            r.get("namespace"),
+                            r["name"],
+                        )
+        except Exception:
+            log.exception("poller tick failed")
+        STOP.wait(POLL_INTERVAL_S)
+
+
+def collector_run(engine: Engine) -> None:
+    from .collector import EventCollector
+
+    c = EventCollector(engine.store, engine.cfg.exclude_namespaces)
+    threads = [
+        threading.Thread(target=c.run_events, args=(STOP.is_set,), daemon=True, name="events"),
+        threading.Thread(target=c.run_pods, args=(STOP.is_set,), daemon=True, name="pods"),
+    ]
+    for t in threads:
+        t.start()
+    while not STOP.is_set():
+        try:
+            c.prune()
+        except Exception:
+            log.exception("prune failed")
+        STOP.wait(3600)
+
+
+def api_run(engine: Engine) -> None:
+    import uvicorn
+
+    from .intake import make_app
+
+    uvicorn.run(make_app(engine), host="0.0.0.0", port=int(os.environ.get("PORT", "8080")), log_level="info")
+
+
+def migrate() -> None:
+    """Apply Alembic migrations (idempotent). Called by every process at start; Postgres advisory lock serializes."""
+    from alembic import command
+    from alembic.config import Config as AlembicConfig
+
+    here = os.path.dirname(os.path.abspath(__file__))
+    cfg = AlembicConfig(os.path.join(here, "migrations", "alembic.ini"))
+    cfg.set_main_option("script_location", os.path.join(here, "migrations"))
+    cfg.set_main_option(
+        "sqlalchemy.url", os.environ.get("DATABASE_URL", "sqlite:///dev/.state/deploy-impact.db")
+    )
+    command.upgrade(cfg, "head")
+
+
+def run(process: str, config_path: str) -> int:
+    signal.signal(signal.SIGTERM, _stop)
+    signal.signal(signal.SIGINT, _stop)
+    migrate()
+    holder, engine = build(config_path)
+    check_retention(holder, engine.metrics)
+    targets = {
+        "scheduler": scheduler_loop,
+        "worker": worker_loop,
+        "poller": poller_loop,
+        "collector": collector_run,
+    }
+    if process == "api":
+        api_run(engine)
+        return 0
+    if process == "all":
+        for name, fn in targets.items():
+            threading.Thread(target=fn, args=(engine,), daemon=True, name=name).start()
+        threading.Thread(target=api_run, args=(engine,), daemon=True, name="api").start()
+        while not STOP.is_set():
+            time.sleep(1)
+        return 0
+    targets[process](engine)
+    return 0

@@ -1,0 +1,27 @@
+{
+  "env": {
+    "KUBECONFIG": "./dev/kubeconfig-kind"
+  },
+  "permissions": {
+    "deny": [
+      "Read(~/.kube/**)",
+      "Read(//Users/*/.kube/**)",
+      "Read(./.env*)",
+      "Read(**/.env*)",
+      "Read(**/*credentials*)",
+      "Bash(cat ~/.kube/*)",
+      "Bash(cat */.kube/*)"
+    ]
+  },
+  "hooks": {
+    "PreToolUse": [
+      { "matcher": "Bash", "hooks": [ { "type": "command", "command": "\"$CLAUDE_PROJECT_DIR\"/.claude/hooks/guard-kubectl.sh" } ] }
+    ],
+    "PostToolUse": [
+      { "matcher": "Edit|Write|MultiEdit", "hooks": [ { "type": "command", "command": "\"$CLAUDE_PROJECT_DIR\"/.claude/hooks/ruff-on-edit.sh" } ] }
+    ],
+    "Stop": [
+      { "hooks": [ { "type": "command", "command": "\"$CLAUDE_PROJECT_DIR\"/.claude/hooks/pytest-on-stop.sh", "timeout": 300 } ] }
+    ]
+  }
+}
