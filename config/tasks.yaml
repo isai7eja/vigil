@@ -47,6 +47,7 @@ deploy_review:
   publish: [stdout, file]
   overrides:
     payments/checkout: { checkpoints: [15m, 1h, 6h, 24h, 7d], min_requests: 5000 }
+    demo/podinfo: { min_requests: 500 }   # dev demo app: ~7 rps, minute-scale windows under time_scale
 
 periodic_reports:
   - name: daily-namespace-health

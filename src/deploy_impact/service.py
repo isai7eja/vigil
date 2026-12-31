@@ -182,5 +182,7 @@ def run(process: str, config_path: str) -> int:
         while not STOP.is_set():
             time.sleep(1)
         return 0
+    if process == "scheduler":  # the Argo poller runs next to the scheduler (both are cheap timer loops)
+        threading.Thread(target=poller_loop, args=(engine,), daemon=True, name="poller").start()
     targets[process](engine)
     return 0

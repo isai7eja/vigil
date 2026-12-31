@@ -3,6 +3,9 @@ kind: Application
 metadata:
   name: demo-podinfo
   namespace: argocd
+  annotations:
+    notifications.argoproj.io/subscribe.on-sync-succeeded.deploy-impact: ""
+    notifications.argoproj.io/subscribe.on-deployed.deploy-impact: ""
 spec:
   project: default
   source:

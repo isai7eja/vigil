@@ -1,0 +1,15 @@
+# Argo CD Notifications → deploy-impact intake (merged into the argocd Helm release).
+# Webhook body lists the app's Deployments; the service reads images from the cluster. Both triggers are
+# subscribed; the intake dedupes (one job per GitOps commit).
+notifications:
+  notifiers:
+    service.webhook.deploy-impact: "url: http://deploy-impact.deploy-impact.svc:8080\nheaders:\n  - name: Content-Type\n    value: application/json\n"
+  templates:
+    template.deploy-impact: "webhook:\n  deploy-impact:\n    method: POST\n    path: /webhooks/argocd\n    body: |\n      {\"app\": \"{{.app.metadata.name}}\",\n       \"trigger\": \"{{if eq .app.status.health.status\
+      \ \"Healthy\"}}on-deployed{{else}}on-sync-succeeded{{end}}\",\n       \"revision\": \"{{.app.status.sync.revision}}\",\n       \"sync_finished_at\": \"{{.app.status.operationState.finishedAt}}\",\n\
+      \       \"destination_namespace\": \"{{.app.spec.destination.namespace}}\",\n       \"resources\": [{{range $i, $r := .app.status.resources}}{{if $i}},{{end}}{\"kind\": \"{{$r.kind}}\", \"namespace\"\
+      : \"{{$r.namespace}}\", \"name\": \"{{$r.name}}\"}{{end}}],\n       \"images\": [{{range $i, $img := .app.status.summary.images}}{{if $i}},{{end}}\"{{$img}}\"{{end}}]}\n"
+  triggers:
+    trigger.on-sync-succeeded: "- when: app.status.operationState != nil and app.status.operationState.phase in ['Succeeded']\n  oncePer: app.status.sync.revision\n  send: [deploy-impact]\n"
+    trigger.on-deployed: "- when: app.status.operationState != nil and app.status.operationState.phase in ['Succeeded'] and app.status.health.status == 'Healthy'\n  oncePer: app.status.sync.revision\n \
+      \ send: [deploy-impact]\n"

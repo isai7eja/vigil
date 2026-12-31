@@ -1,0 +1,213 @@
+{
+ "2d5d49da48b488a5f76cfd19": {
+  "at": "2026-12-31T16:59:53+00:00",
+  "query": "avg(sum by (pod) (max by (pod, container) (avg_over_time(container_memory_working_set_bytes{namespace=\"demo\", pod=~\"^(podinfo\\\\-847bc6b8db\\\\-pvbqv|podinfo\\\\-847bc6b8db\\\\-zcnmh)$\", container!=\"\", container!=\"POD\"}[215s]))))",
+  "result": [
+   {
+    "labels": {},
+    "value": 21879310.62857143
+   }
+  ]
+ },
+ "2d7b9de25ddf5aed35e477b8": {
+  "at": "2026-12-31T16:59:53+00:00",
+  "query": "avg_over_time((sum(rate(http_requests_total{namespace=\"demo\", pod=~\"^(podinfo\\\\-847bc6b8db\\\\-pvbqv|podinfo\\\\-847bc6b8db\\\\-zcnmh)$\", status=~\"5..\"}[5m])))[215s:1m])",
+  "result": [
+   {
+    "labels": {},
+    "value": 0.03333333333333333
+   }
+  ]
+ },
+ "3c1c19eb4559fc88416cbd59": {
+  "at": "2026-12-31T17:05:31+00:00",
+  "query": "avg_over_time((sum(rate(http_requests_total{namespace=\"demo\", pod=~\"^(podinfo\\\\-5676f4b56d\\\\-lbnk2|podinfo\\\\-5676f4b56d\\\\-sf54f)$\"}[5m])))[215s:1m])",
+  "result": [
+   {
+    "labels": {},
+    "value": 6.316747558519807
+   }
+  ]
+ },
+ "405a53cb12dc0d03d232aa7a": {
+  "at": "2026-12-31T16:59:53+00:00",
+  "query": "sum(increase(kube_pod_container_status_restarts_total{namespace=\"demo\", pod=~\"^(podinfo\\\\-847bc6b8db\\\\-pvbqv|podinfo\\\\-847bc6b8db\\\\-zcnmh)$\"}[215s]))",
+  "result": [
+   {
+    "labels": {},
+    "value": 0.0
+   }
+  ]
+ },
+ "4292800b1fe67933d90e7df1": {
+  "at": "2026-12-31T16:59:53+00:00",
+  "query": "max by (pod) (max_over_time((max by (namespace, pod, deployment) ( max by (namespace, pod, replicaset) (label_replace(kube_pod_owner{namespace=\"demo\", owner_kind=\"ReplicaSet\"}, \"replicaset\", \"$1\", \"owner_name\", \"(.*)\")) * on (namespace, replicaset) group_left (deployment) max by (namespace, replicaset, deployment) (label_replace(kube_replicaset_owner{namespace=\"demo\", owner_kind=\"Deployment\", owner_name=\"podinfo\"}, \"deployment\", \"$1\", \"owner_name\", \"(.*)\"))) * on (namespace, pod) group_left () max by (namespace, pod) (kube_pod_container_info{namespace=\"demo\", image=~\"(docker\\\\.io/)?(library/)?demo/podinfo:v1\\\\.0\\\\.1\\\\-dec4b7d\"}))[215s:1m]))",
+  "result": [
+   {
+    "labels": {
+     "pod": "podinfo-847bc6b8db-pvbqv"
+    },
+    "value": 1.0
+   },
+   {
+    "labels": {
+     "pod": "podinfo-847bc6b8db-zcnmh"
+    },
+    "value": 1.0
+   }
+  ]
+ },
+ "57a3a2f09d4898b689d21d01": {
+  "at": "2026-12-31T16:59:53+00:00",
+  "query": "count(max_over_time(kube_pod_container_status_last_terminated_reason{namespace=\"demo\", pod=~\"^(podinfo\\\\-847bc6b8db\\\\-pvbqv|podinfo\\\\-847bc6b8db\\\\-zcnmh)$\", reason=\"OOMKilled\"}[215s]) > 0)",
+  "result": []
+ },
+ "69638eefb53a7f4c1964da76": {
+  "at": "2026-12-31T17:05:31+00:00",
+  "query": "count_over_time((sum(rate(http_requests_total{namespace=\"demo\", pod=~\"^(podinfo\\\\-5676f4b56d\\\\-lbnk2|podinfo\\\\-5676f4b56d\\\\-sf54f)$\"}[5m])))[215s:1m])",
+  "result": [
+   {
+    "labels": {},
+    "value": 4.0
+   }
+  ]
+ },
+ "70bbcfadcf132d161cbc8d01": {
+  "at": "2026-12-31T17:05:31+00:00",
+  "query": "avg_over_time((histogram_quantile(0.95, sum by (le) (rate(http_request_duration_seconds_bucket{namespace=\"demo\", pod=~\"^(podinfo\\\\-5676f4b56d\\\\-lbnk2|podinfo\\\\-5676f4b56d\\\\-sf54f)$\"}[5m]))))[215s:1m])",
+  "result": [
+   {
+    "labels": {},
+    "value": 0.004772131605958292
+   }
+  ]
+ },
+ "717382c57f527732b4560b96": {
+  "at": "2026-12-31T16:59:53+00:00",
+  "query": "avg_over_time((sum(rate(container_cpu_usage_seconds_total{namespace=\"demo\", pod=~\"^(podinfo\\\\-847bc6b8db\\\\-pvbqv|podinfo\\\\-847bc6b8db\\\\-zcnmh)$\", container!=\"\", container!=\"POD\"}[5m])))[215s:1m])",
+  "result": [
+   {
+    "labels": {},
+    "value": 0.005162097630271339
+   }
+  ]
+ },
+ "8844799162960a01996f14c6": {
+  "at": "2026-12-31T17:05:31+00:00",
+  "query": "avg_over_time((sum(rate(container_cpu_usage_seconds_total{namespace=\"demo\", pod=~\"^(podinfo\\\\-5676f4b56d\\\\-lbnk2|podinfo\\\\-5676f4b56d\\\\-sf54f)$\", container!=\"\", container!=\"POD\"}[5m])))[215s:1m])",
+  "result": [
+   {
+    "labels": {},
+    "value": 0.03502937768212609
+   }
+  ]
+ },
+ "9bfb0b9243e525d37faf2a9c": {
+  "at": "2026-12-31T17:05:31+00:00",
+  "query": "sum(increase(kube_pod_container_status_restarts_total{namespace=\"demo\", pod=~\"^(podinfo\\\\-5676f4b56d\\\\-lbnk2|podinfo\\\\-5676f4b56d\\\\-sf54f)$\"}[215s]))",
+  "result": [
+   {
+    "labels": {},
+    "value": 0.0
+   }
+  ]
+ },
+ "bc1871a760e96c9250920eab": {
+  "at": "2026-12-31T16:59:53+00:00",
+  "query": "avg_over_time((sum(rate(container_cpu_cfs_throttled_periods_total{namespace=\"demo\", pod=~\"^(podinfo\\\\-847bc6b8db\\\\-pvbqv|podinfo\\\\-847bc6b8db\\\\-zcnmh)$\", container!=\"\", container!=\"POD\"}[5m])) / sum(rate(container_cpu_cfs_periods_total{namespace=\"demo\", pod=~\"^(podinfo\\\\-847bc6b8db\\\\-pvbqv|podinfo\\\\-847bc6b8db\\\\-zcnmh)$\", container!=\"\", container!=\"POD\"}[5m])))[215s:1m])",
+  "result": [
+   {
+    "labels": {},
+    "value": 0.0
+   }
+  ]
+ },
+ "c11f91941163e04260aef137": {
+  "at": "2026-12-31T17:05:31+00:00",
+  "query": "avg_over_time((sum(rate(container_cpu_cfs_throttled_periods_total{namespace=\"demo\", pod=~\"^(podinfo\\\\-5676f4b56d\\\\-lbnk2|podinfo\\\\-5676f4b56d\\\\-sf54f)$\", container!=\"\", container!=\"POD\"}[5m])) / sum(rate(container_cpu_cfs_periods_total{namespace=\"demo\", pod=~\"^(podinfo\\\\-5676f4b56d\\\\-lbnk2|podinfo\\\\-5676f4b56d\\\\-sf54f)$\", container!=\"\", container!=\"POD\"}[5m])))[215s:1m])",
+  "result": [
+   {
+    "labels": {},
+    "value": 0.04440838870369039
+   }
+  ]
+ },
+ "c298615a75616aadb37ef74c": {
+  "at": "2026-12-31T17:05:31+00:00",
+  "query": "avg_over_time((sum(rate(http_requests_total{namespace=\"demo\", pod=~\"^(podinfo\\\\-5676f4b56d\\\\-lbnk2|podinfo\\\\-5676f4b56d\\\\-sf54f)$\", status=~\"5..\"}[5m])))[215s:1m])",
+  "result": [
+   {
+    "labels": {},
+    "value": 0.014544578179947
+   }
+  ]
+ },
+ "c3b34d9ba7e14832ffbdb39e": {
+  "at": "2026-12-31T17:05:31+00:00",
+  "query": "max by (pod) (max_over_time((max by (namespace, pod, deployment) ( max by (namespace, pod, replicaset) (label_replace(kube_pod_owner{namespace=\"demo\", owner_kind=\"ReplicaSet\"}, \"replicaset\", \"$1\", \"owner_name\", \"(.*)\")) * on (namespace, replicaset) group_left (deployment) max by (namespace, replicaset, deployment) (label_replace(kube_replicaset_owner{namespace=\"demo\", owner_kind=\"Deployment\", owner_name=\"podinfo\"}, \"deployment\", \"$1\", \"owner_name\", \"(.*)\"))) * on (namespace, pod) group_left () max by (namespace, pod) (kube_pod_container_info{namespace=\"demo\", image=~\"(docker\\\\.io/)?(library/)?demo/podinfo:v2\\\\.0\\\\.0\\\\-cb7b15a\"}))[215s:1m]))",
+  "result": [
+   {
+    "labels": {
+     "pod": "podinfo-5676f4b56d-sf54f"
+    },
+    "value": 1.0
+   },
+   {
+    "labels": {
+     "pod": "podinfo-5676f4b56d-lbnk2"
+    },
+    "value": 1.0
+   }
+  ]
+ },
+ "c7cd19c14de3f903ae452085": {
+  "at": "2026-12-31T17:05:31+00:00",
+  "query": "count(max_over_time(kube_pod_container_status_last_terminated_reason{namespace=\"demo\", pod=~\"^(podinfo\\\\-5676f4b56d\\\\-lbnk2|podinfo\\\\-5676f4b56d\\\\-sf54f)$\", reason=\"OOMKilled\"}[215s]) > 0)",
+  "result": []
+ },
+ "c946a2c645fd00b9f4f849ac": {
+  "at": "2026-12-31T16:59:53+00:00",
+  "query": "avg_over_time((sum(rate(http_requests_total{namespace=\"demo\", pod=~\"^(podinfo\\\\-847bc6b8db\\\\-pvbqv|podinfo\\\\-847bc6b8db\\\\-zcnmh)$\"}[5m])))[215s:1m])",
+  "result": [
+   {
+    "labels": {},
+    "value": 7.8234567901234575
+   }
+  ]
+ },
+ "d0604565c2177b0fc8dfb0ea": {
+  "at": "2026-12-31T16:59:53+00:00",
+  "query": "count_over_time((sum(rate(http_requests_total{namespace=\"demo\", pod=~\"^(podinfo\\\\-847bc6b8db\\\\-pvbqv|podinfo\\\\-847bc6b8db\\\\-zcnmh)$\"}[5m])))[215s:1m])",
+  "result": [
+   {
+    "labels": {},
+    "value": 3.0
+   }
+  ]
+ },
+ "fd0f563462b311bd651ef4b6": {
+  "at": "2026-12-31T16:59:53+00:00",
+  "query": "avg_over_time((histogram_quantile(0.95, sum by (le) (rate(http_request_duration_seconds_bucket{namespace=\"demo\", pod=~\"^(podinfo\\\\-847bc6b8db\\\\-pvbqv|podinfo\\\\-847bc6b8db\\\\-zcnmh)$\"}[5m]))))[215s:1m])",
+  "result": [
+   {
+    "labels": {},
+    "value": 0.00475
+   }
+  ]
+ },
+ "fe5cdd90630a24b15917ef0e": {
+  "at": "2026-12-31T17:05:31+00:00",
+  "query": "avg(sum by (pod) (max by (pod, container) (avg_over_time(container_memory_working_set_bytes{namespace=\"demo\", pod=~\"^(podinfo\\\\-5676f4b56d\\\\-lbnk2|podinfo\\\\-5676f4b56d\\\\-sf54f)$\", container!=\"\", container!=\"POD\"}[215s]))))",
+  "result": [
+   {
+    "labels": {},
+    "value": 104781553.93406594
+   }
+  ]
+ },
+ "ffbe8bb75799b564409c3888": {
+  "at": "2026-12-24T17:05:31+00:00",
+  "query": "max by (pod) (max_over_time((max by (namespace, pod, deployment) ( max by (namespace, pod, replicaset) (label_replace(kube_pod_owner{namespace=\"demo\", owner_kind=\"ReplicaSet\"}, \"replicaset\", \"$1\", \"owner_name\", \"(.*)\")) * on (namespace, replicaset) group_left (deployment) max by (namespace, replicaset, deployment) (label_replace(kube_replicaset_owner{namespace=\"demo\", owner_kind=\"Deployment\", owner_name=\"podinfo\"}, \"deployment\", \"$1\", \"owner_name\", \"(.*)\"))))[215s:1m]))",
+  "result": []
+ }
+}

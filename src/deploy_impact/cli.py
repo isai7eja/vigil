@@ -103,6 +103,8 @@ def main(argv: list[str] | None = None) -> int:
     logging.basicConfig(
         level=os.environ.get("LOG_LEVEL", "INFO"), format="%(asctime)s %(levelname)s %(name)s: %(message)s"
     )
+    for noisy in ("httpx", "alembic", "kubernetes.client.rest"):
+        logging.getLogger(noisy).setLevel(logging.WARNING)
     p = argparse.ArgumentParser(prog="deploy-impact")
     p.add_argument("--config", default=os.environ.get("DEPLOY_IMPACT_CONFIG", "config/tasks.yaml"))
     sub = p.add_subparsers(dest="cmd", required=True)

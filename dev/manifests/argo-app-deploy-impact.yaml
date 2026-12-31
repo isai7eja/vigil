@@ -1,0 +1,13 @@
+# deploy-impact's own Argo CD Application: own path, own sync. App deploys never touch it and vice versa.
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata: { name: deploy-impact, namespace: argocd }
+spec:
+  project: default
+  source:
+    repoURL: http://gitea-http.gitea.svc:3000/demo/deploy-impact-gitops.git
+    targetRevision: main
+    path: deploy-impact
+  destination: { server: https://kubernetes.default.svc, namespace: deploy-impact }
+  syncPolicy:
+    automated: { prune: true, selfHeal: true }
