@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import os
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import datetime
 
 from kubernetes import client, config
@@ -30,6 +30,7 @@ class RolloutInfo:
     completed_at: datetime | None  # NewReplicaSetAvailable and all replicas updated + available
     complete: bool
     revision: int
+    annotations: dict[str, str] = field(default_factory=dict)  # the Deployment's (deploy-impact/* overrides)
 
 
 def _rs_revision(rs: V1ReplicaSet) -> int:
@@ -97,4 +98,5 @@ def rollout_info(namespace: str, deployment: str) -> RolloutInfo:
         completed_at=completed_at if complete else None,
         complete=complete,
         revision=_rs_revision(new),
+        annotations=dict((dep.metadata.annotations if dep.metadata else None) or {}),
     )

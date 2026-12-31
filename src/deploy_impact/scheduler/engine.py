@@ -7,7 +7,7 @@ periodic_report: scheduled → running → completed | failed   (failed after 3 
 from __future__ import annotations
 
 import logging
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import datetime, timedelta
 from typing import Any, Protocol
 
@@ -15,6 +15,7 @@ from croniter import croniter
 
 from deploy_impact.artifacts.store import ArtifactStore, FilesystemArtifactStore, today_key
 from deploy_impact.checks.periodic import PeriodicReporter
+from deploy_impact.cluster.annotations import AppOverrides, parse_annotations
 from deploy_impact.config import Config, ConfigHolder, fmt_duration, parse_duration
 from deploy_impact.detector.flags import METRIC_FAMILY, Family, Flag, Trigger
 from deploy_impact.detector.review import Analyzer, DeployTarget
@@ -42,6 +43,7 @@ class ClusterDeployment:
     started_at: datetime | None
     completed_at: datetime | None
     complete: bool
+    annotations: dict[str, str] = field(default_factory=dict)
 
 
 class ClusterView(Protocol):
@@ -58,7 +60,9 @@ class K8sClusterView:
             ri = rollout_info(namespace, name)
         except (ApiException, LookupError):
             return None
-        return ClusterDeployment(ri.new_image, ri.old_image, ri.started_at, ri.completed_at, ri.complete)
+        return ClusterDeployment(
+            ri.new_image, ri.old_image, ri.started_at, ri.completed_at, ri.complete, ri.annotations
+        )
 
 
 def deploy_key(cluster: str, ns: str, dep: str, image: str) -> str:
@@ -122,6 +126,9 @@ class Engine:
         seen_key = f"seen:{cfg.cluster}/{namespace}/{deployment}"
         seen = self.store.kv_get(seen_key) or {}
         live = self.cluster.deployment(namespace, deployment)
+        overrides = parse_annotations(live.annotations if live else None, f"{namespace}/{deployment}")
+        if overrides.exclude:
+            return "excluded", None
         if new_image is None:
             if live is None:
                 return "unknown_deployment", None
@@ -166,7 +173,7 @@ class Engine:
         job = self.store.insert_job(
             type="deploy_review",
             dedupe_key=key,
-            spec=self._deploy_spec(namespace, deployment),
+            spec=self._deploy_spec(namespace, deployment, overrides),
             scope={"namespace": namespace, "deployment": deployment},
             state="waiting_for_rollout",
             next_run_at=now,
@@ -210,12 +217,22 @@ class Engine:
         if changes:
             self.store.save(job, release=False, **changes)
 
-    def _deploy_spec(self, ns: str, dep: str) -> dict[str, Any]:
+    def _deploy_spec(self, ns: str, dep: str, ov: AppOverrides) -> dict[str, Any]:
+        """Spec snapshot: config, then tasks.yaml overrides, then Deployment annotations (plan 2.6)."""
         cfg = self.cfg
         cps, min_req = cfg.deploy_review.for_target(ns, dep)
+        if ov.checkpoints:
+            cps = [parse_duration(c) for c in ov.checkpoints]
+        if ov.min_requests is not None:
+            min_req = ov.min_requests
         return {
             "checkpoints_s": cps,
             "min_requests": min_req,
+            "slack_channel": ov.slack_channel or cfg.defaults.slack_channel,
+            "owners": ov.owners,
+            "repo": ov.repo,
+            "investigations": ov.investigations,
+            "annotation_errors": ov.errors,
             "checks": cfg.deploy_review.checks,
             "compare": cfg.deploy_review.compare,
             "final_checkpoint_extras": cfg.deploy_review.final_checkpoint_extras,
@@ -382,6 +399,7 @@ class Engine:
             job.new_image,
             job.rollout_started_at,
             job.rollout_completed_at,
+            min_requests=job.spec.get("min_requests"),
         )
         cfg = self.cfg
         analysis = Analyzer(cfg, self.metrics).analyze_deploy(
@@ -410,7 +428,7 @@ class Engine:
                 d["publish"] = True
         self._compare_last_stable(job, d, window_s, now)
         try:
-            d["code_changes"] = code_changes(cfg, job.old_image, job.new_image)
+            d["code_changes"] = code_changes(cfg, job.old_image, job.new_image, repo=job.spec.get("repo"))
         except Exception as e:  # never fail the job on code refs
             d["code_changes"] = {"note": f"code references unavailable: {e}"}
         text = make_narrator(cfg.narrator, cfg.narrator_model).narrate(d)
@@ -504,6 +522,9 @@ class Engine:
         """A published regression becomes one flag per problem family (dispatcher dedupes with alerts/scans)."""
         if self.flags is None or d["verdict"] != "regression":
             return
+        if not job.spec.get("investigations", True):
+            log.info("job %s: investigations disabled by annotation", job.id)
+            return
         families: dict[Family, dict[str, Any]] = {}
         for c in d["checks"]:
             fam = METRIC_FAMILY.get(c["name"])
@@ -550,7 +571,13 @@ class Engine:
         if ls is None or ls.until is None or ls.image == job.old_image:
             return
         target = DeployTarget(
-            job.namespace, job.deployment, ls.image, job.new_image, ls.until, job.rollout_completed_at
+            job.namespace,
+            job.deployment,
+            ls.image,
+            job.new_image,
+            ls.until,
+            job.rollout_completed_at,
+            min_requests=job.spec.get("min_requests"),
         )
         a = Analyzer(self.cfg, self.metrics).analyze_deploy(target, window_s, now).to_dict()
         d["vs_last_stable"] = {
@@ -663,6 +690,7 @@ class Engine:
             job.new_image,
             job.rollout_started_at,
             head.rollout_completed_at,
+            min_requests=job.spec.get("min_requests"),
         )
         d = Analyzer(cfg, self.metrics).analyze_deploy(target, window_s, now).to_dict()
         d.update(
@@ -672,9 +700,8 @@ class Engine:
             batch_versions=job.batch_versions or [],
         )
         try:
-            d["code_changes"] = code_changes(
-                cfg, job.old_image, job.new_image
-            )  # one compare over the whole train
+            # one compare over the whole train
+            d["code_changes"] = code_changes(cfg, job.old_image, job.new_image, repo=job.spec.get("repo"))
         except Exception as e:  # never fail the job on code refs
             d["code_changes"] = {"note": f"code references unavailable: {e}"}
         text = make_narrator(cfg.narrator, cfg.narrator_model).narrate(d)

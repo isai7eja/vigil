@@ -188,12 +188,12 @@ def cmd_scan(args: argparse.Namespace) -> int:
     """One scan, printed as JSON. Streaks start empty, so `--repeat N` simulates N consecutive scans."""
     from datetime import timedelta
 
+    from deploy_impact.cluster.annotations import AppDirectory
     from deploy_impact.detector.scan import Scanner
-    from deploy_impact.service import DeploymentAsApp
 
     cfg = load_config(args.config)
     now = _parse_time(args.at)
-    scanner = Scanner(cfg, _metrics(cfg, args), _MemoryKV(), DeploymentAsApp())
+    scanner = Scanner(cfg, _metrics(cfg, args), _MemoryKV(), AppDirectory(lambda: {}))
     step = timedelta(seconds=parse_duration(cfg.scan.interval))
     result = None
     for i in range(args.repeat):

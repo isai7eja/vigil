@@ -12,8 +12,10 @@ from datetime import UTC, datetime, timedelta
 from types import FrameType
 
 from deploy_impact.artifacts.store import FilesystemArtifactStore, RetentionDays
+from deploy_impact.cluster.annotations import AppDirectory
 from deploy_impact.config import Config, ConfigHolder, parse_duration
 from deploy_impact.detector.dispatch import FlagDispatcher
+from deploy_impact.detector.flags import Flag
 from deploy_impact.metrics.source import PrometheusSource
 from deploy_impact.scheduler.engine import Engine, K8sClusterView
 from deploy_impact.store.db import Store
@@ -24,6 +26,7 @@ SCHED_INTERVAL_S = 30
 WORKER_IDLE_S = 5
 POLL_INTERVAL_S = 120
 SCAN_SLOT_KEEP = timedelta(days=1)
+APPS = AppDirectory()  # Deployment annotations, listed once per 5 min for scans and flag dispatch
 ARTIFACT_CLEANUP_EVERY = timedelta(hours=6)
 
 
@@ -42,26 +45,29 @@ def build(config_path: str) -> tuple[ConfigHolder, Engine]:
     engine = Engine(
         holder, store, prom, K8sClusterView(), artifacts=FilesystemArtifactStore(_artifacts_root(cfg))
     )
-    engine.flags = FlagDispatcher(lambda: engine.cfg, store, engine.artifacts)
+    engine.flags = FlagDispatcher(
+        lambda: engine.cfg, store, engine.artifacts, app_allows=_investigations_allowed
+    )
     return holder, engine
+
+
+def _investigations_allowed(flag: Flag) -> bool:
+    """deploy-impact/investigations=false on the app's Deployment turns investigations off for it."""
+    sc = flag.scope
+    return not (sc.namespace and sc.app) or APPS.overrides_of(sc.namespace, sc.app).investigations
 
 
 def _artifacts_root(cfg: Config) -> str:
     return os.environ.get("ARTIFACTS_ROOT") or cfg.artifacts.root
 
 
-class DeploymentAsApp:
-    """App name for a Deployment = the Deployment name (decision 0013; Argo app mapping is Phase 7.10)."""
-
-    def app_of(self, namespace: str, deployment: str) -> str:
-        return deployment
-
-
 def make_dispatcher(engine: Engine) -> FlagDispatcher:
     """The engine's dispatcher (set in `build`), or a new one on the engine's artifact store."""
     if isinstance(engine.flags, FlagDispatcher):
         return engine.flags
-    return FlagDispatcher(lambda: engine.cfg, engine.store, engine.artifacts)
+    return FlagDispatcher(
+        lambda: engine.cfg, engine.store, engine.artifacts, app_allows=_investigations_allowed
+    )
 
 
 def scan_once(engine: Engine, dispatcher: FlagDispatcher, now: datetime) -> list[str] | None:
@@ -73,7 +79,7 @@ def scan_once(engine: Engine, dispatcher: FlagDispatcher, now: datetime) -> list
     slot = int(now.timestamp()) // interval_s
     if not engine.store.kv_claim(f"scan-slot:{cfg.cluster}:{slot}", {"at": now.isoformat()}):
         return None
-    result = Scanner(cfg, engine.metrics, engine.store, DeploymentAsApp()).run(now)
+    result = Scanner(cfg, engine.metrics, engine.store, APPS).run(now)
     for f in result.flags:
         outcome = dispatcher.submit(f, now)
         log.warning("scan flag %s %s → %s", f.fingerprint, f.summary, outcome)

@@ -133,15 +133,18 @@ class GitHubProvider:
         return {"commits": commits, "files": files, "url": d.get("html_url"), "pr_numbers": sorted(set(prs))}
 
 
-def make_provider(cfg: Config) -> GitProvider | None:
+def make_provider(cfg: Config, repo: str | None = None) -> GitProvider | None:
+    """Configured provider; `repo` ("org/name", from the deploy-impact/repo annotation) overrides the GitHub repo."""
     if cfg.git.provider == "local" and cfg.git.local_path and os.path.isdir(cfg.git.local_path):
         return LocalGitProvider(cfg.git.local_path)
-    if cfg.git.provider == "github" and cfg.git.github_repo:
-        return GitHubProvider(cfg.git.github_repo, api=cfg.git.github_api)
+    if cfg.git.provider == "github" and (repo or cfg.git.github_repo):
+        return GitHubProvider(repo or cfg.git.github_repo, api=cfg.git.github_api)
     return None
 
 
-def code_changes(cfg: Config, old_image: str | None, new_image: str | None) -> dict[str, Any]:
+def code_changes(
+    cfg: Config, old_image: str | None, new_image: str | None, repo: str | None = None
+) -> dict[str, Any]:
     old_sha, new_sha = sha_from_image(cfg, old_image), sha_from_image(cfg, new_image)
     out: dict[str, Any] = {
         "old_sha": old_sha,
@@ -156,7 +159,7 @@ def code_changes(cfg: Config, old_image: str | None, new_image: str | None) -> d
         out["note"] = "source commit not resolvable from image tag or OCI label; no code references"
         return out
     out["range"] = f"{old_sha}..{new_sha}"
-    prov = make_provider(cfg)
+    prov = make_provider(cfg, repo)
     if prov is None:
         out["note"] = "no git provider configured"
         return out

@@ -27,6 +27,7 @@ class DeployTarget:
     rollout_started_at: datetime
     rollout_completed_at: datetime
     service: str | None = None
+    min_requests: int | None = None  # job spec snapshot (config + annotations); None → config
 
     @property
     def key(self) -> str:
@@ -395,6 +396,8 @@ class Analyzer:
         early: bool = False,
     ) -> DeployAnalysis:
         _, min_requests = self.cfg.deploy_review.for_target(t.namespace, t.deployment)
+        if t.min_requests is not None:
+            min_requests = t.min_requests
         cand_end = min(t.rollout_completed_at + timedelta(seconds=checkpoint_s), now)
         warmup = timedelta(seconds=parse_duration(self.cfg.deploy_review.warmup))
         cand_start = t.rollout_completed_at + warmup

@@ -16,6 +16,7 @@ from datetime import datetime, timedelta
 from typing import Literal, Protocol
 
 from deploy_impact.artifacts.store import ArtifactStore, today_key
+from deploy_impact.cluster.annotations import AppOverrides
 from deploy_impact.config import Config, parse_duration
 from deploy_impact.detector.flags import Flag, family_of
 from deploy_impact.metrics import queries as Q
@@ -37,6 +38,7 @@ class StreakStore(Protocol):
 
 class AppResolver(Protocol):
     def app_of(self, namespace: str, deployment: str) -> str: ...
+    def overrides_of(self, namespace: str, app: str) -> AppOverrides: ...
 
 
 @dataclass(frozen=True)
@@ -188,6 +190,8 @@ class Scanner:
             ]
             for key, value in current.items():
                 ns, dep = key
+                if self.apps.overrides_of(ns, self.apps.app_of(ns, dep)).exclude:
+                    continue
                 app = apps.setdefault(key, AppScan(ns, dep, self.apps.app_of(ns, dep)))
                 baseline = [h[key] for h in history if key in h]
                 status, med, mad, z = judge(

@@ -43,14 +43,20 @@ class FlagDispatcher:
         kv: KVStore,
         artifacts: ArtifactStore | None = None,
         on_accept: Callable[[Flag, str | None], None] | None = None,
+        app_allows: Callable[[Flag], bool] | None = None,
     ):
         self.cfg_fn, self.kv, self.artifacts, self.on_accept = cfg_fn, kv, artifacts, on_accept
+        self.app_allows = app_allows  # deploy-impact/investigations annotation
 
     def submit(self, flag: Flag, now: datetime) -> Outcome:
         cfg = self.cfg_fn()
         inv = cfg.investigations
         fp = flag.fingerprint
-        if not inv.enabled or flag.trigger not in inv.triggers:
+        if (
+            not inv.enabled
+            or flag.trigger not in inv.triggers
+            or (self.app_allows and not self.app_allows(flag))
+        ):
             log.info("flag %s (%s) recorded; trigger not enabled for investigation", fp, flag.trigger)
             return "not_enabled"
         key = f"flag:{fp}"

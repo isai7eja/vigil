@@ -8,6 +8,7 @@ from datetime import timedelta
 from fastapi.testclient import TestClient
 
 from deploy_impact.artifacts.store import FilesystemArtifactStore
+from deploy_impact.cluster.annotations import AppDirectory
 from deploy_impact.detector.dispatch import FlagDispatcher
 from deploy_impact.detector.flags import Flag, flag_from_alert
 from deploy_impact.detector.scan import Scanner, judge
@@ -15,7 +16,7 @@ from deploy_impact.intake.api import make_app
 from deploy_impact.metrics.source import Sample
 from deploy_impact.scheduler.engine import Engine
 from deploy_impact.scope import Scope
-from deploy_impact.service import DeploymentAsApp, scan_once
+from deploy_impact.service import scan_once
 from tests.conftest import T
 
 BASELINE_MEM = 50 * 2**20
@@ -73,7 +74,7 @@ def test_scan_flags_leak_once_after_three_consecutive_scans(cfg):
     now = T(600)
     m = SeasonalMetrics(leak_from=now)
     kv = Mem()
-    s = Scanner(cfg, m, kv, DeploymentAsApp())
+    s = Scanner(cfg, m, kv, AppDirectory(lambda: {}))
     assert s.day_seconds() == 1440
     step = timedelta(minutes=5)
     results = [s.run(now + step * i) for i in range(5)]
@@ -99,8 +100,8 @@ def test_scan_streak_resets_on_normal_scan(cfg):
     cfg.dev.time_scale = 60
     now = T(600)
     kv = Mem()
-    leaky = Scanner(cfg, SeasonalMetrics(leak_from=now), kv, DeploymentAsApp())
-    healthy = Scanner(cfg, SeasonalMetrics(), kv, DeploymentAsApp())
+    leaky = Scanner(cfg, SeasonalMetrics(leak_from=now), kv, AppDirectory(lambda: {}))
+    healthy = Scanner(cfg, SeasonalMetrics(), kv, AppDirectory(lambda: {}))
     step = timedelta(minutes=5)
     leaky.run(now)
     leaky.run(now + step)
@@ -115,7 +116,7 @@ def test_scan_without_history_is_insufficient_baseline(cfg):
         def query(self, promql, at):
             return super().query(promql, at) if at >= T(600) else []
 
-    r = Scanner(cfg, NoHistory(), Mem(), DeploymentAsApp()).run(T(600))
+    r = Scanner(cfg, NoHistory(), Mem(), AppDirectory(lambda: {})).run(T(600))
     assert {m.status for m in r.apps[0].metrics} == {"insufficient_baseline"}
     assert r.flags == []
 
