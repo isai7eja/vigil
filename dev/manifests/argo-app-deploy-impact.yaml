@@ -5,8 +5,8 @@ metadata: { name: deploy-impact, namespace: argocd }
 spec:
   project: default
   source:
-    repoURL: http://gitea-http.gitea.svc:3000/demo/deploy-impact-gitops.git
-    targetRevision: main
+    repoURL: https://github.com/isai7eja/vigil.git
+    targetRevision: gitops
     path: deploy-impact
   destination: { server: https://kubernetes.default.svc, namespace: deploy-impact }
   syncPolicy:

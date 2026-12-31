@@ -120,7 +120,8 @@ class GitHubProvider:
         files = [f.get("filename") for f in d.get("files") or [] if f.get("filename")]
         # PRs associated with the head commit range
         prs: list[int] = []
-        for c in commits[-20:]:
+        # PR lookups cost one API call per commit: only with a token (unauthenticated limit is 60/h).
+        for c in commits[-20:] if self.token else []:
             pr = httpx.get(
                 f"{self.api}/repos/{self.repo}/commits/{c['sha']}/pulls",
                 headers=h,

@@ -1,8 +1,8 @@
 # In-cluster (kind) overrides on top of tasks.yaml. Mounted from the deploy-impact-config ConfigMap.
 base: tasks.yaml
 git:
-  provider: github                                  # GitHub-compatible API
-  github_api: http://gitea-http.gitea.svc:3000/api/v1  # dev: local Gitea, no real GitHub
-  github_repo: demo/podinfo-src
+  provider: github
+  github_api: https://api.github.com
+  github_repo: isai7eja/vigil        # demo source lives on branch `demo-src`; GitOps on branch `gitops`
 publishers:
   file: { dir: /reports }
