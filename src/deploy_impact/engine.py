@@ -113,7 +113,9 @@ class Engine:
         if prev_image == new_image and source == "poller":
             return "unchanged", None
 
-        # Rollback / supersede of active reviews for this deployment.
+        # Rollback / supersede of active reviews for this deployment. Either way the new image gets its own
+        # review (also after a rollback: it shows whether going back fixed things) — decision 0009.
+        rolled_back = False
         for j in self.store.active_jobs_for(namespace, deployment):
             if j.new_image == new_image:
                 continue
@@ -122,12 +124,16 @@ class Engine:
                     j.id, "rolled_back", f"rolled back to {new_image} at {now.isoformat()}"
                 )
                 log.info("job %s rolled_back (back to %s)", j.id, new_image)
-                self.store.kv_set(seen_key, {"image": new_image, "at": now.isoformat()})
-                return "rolled_back", j
-            self.store.transition_if_active(
-                j.id, "superseded", f"superseded by {new_image} at {now.isoformat()}"
-            )
-            log.info("job %s superseded by %s", j.id, new_image)
+                rolled_back = True
+                if old_image is None or old_image == new_image:
+                    old_image = j.new_image
+            else:
+                self.store.transition_if_active(
+                    j.id, "superseded", f"superseded by {new_image} at {now.isoformat()}"
+                )
+                log.info("job %s superseded by %s", j.id, new_image)
+                if old_image is None or old_image == new_image:
+                    old_image = j.new_image
 
         key = deploy_key(cfg.cluster, namespace, deployment, new_image)
         existing = self.store.find_active(key)
@@ -166,7 +172,7 @@ class Engine:
             new_image,
             source,
         )
-        return "created", job
+        return ("created_after_rollback" if rolled_back else "created"), job
 
     def _enrich(self, job: Job, argo_app, rev, sync_at) -> None:
         changes = {}
@@ -385,6 +391,8 @@ class Engine:
         }
         results = [r for r in (job.results or []) if r.get("checkpoint") != d["checkpoint"]] + [result]
         job = self.store.save(job, release=False, results=results)  # store before publishing (at-least-once)
+        if d["verdict"] == "insufficient_data" and not final:
+            d["publish"] = False  # re-checked at the next checkpoint; only the final one reports it
         if d["publish"]:
             title = f"deploy-review {job.namespace}-{job.deployment} {d['checkpoint']} {d['verdict']}"
             result["published"] = publish_all(

@@ -64,7 +64,11 @@ class TemplateNarrator:
         ]
         regressions = [c for c in a["checks"] if c["status"] == "regression"]
         if regressions:
-            lines.append("**What got worse:**")
+            lines.append(
+                "**Indicative only — not enough traffic to judge; worse so far:**"
+                if a["verdict"] == "insufficient_data"
+                else "**What got worse:**"
+            )
             for c in regressions:
                 lines.append(
                     f"- {c['metric']}: {_fmt(c['baseline'], c['unit'])} → {_fmt(c['candidate'], c['unit'])} "

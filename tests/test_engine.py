@@ -89,10 +89,13 @@ def test_rollback(cfg, store, cluster):
     e.run_one("w", now=T(16))
     rollout(cluster, OLD, NEW, T(20), T(21))
     action, rb = e.deploy_event("demo", "podinfo", source="argo_webhook", now=T(20))
-    assert action == "rolled_back" and rb.id == j.id
+    assert action == "created_after_rollback"
     j = store.get(j.id)
     assert j.state == "rolled_back" and j.results[0]["analysis"]["verdict"] == "regression"
-    assert len(store.list_jobs()) == 1  # no new review for a rollback
+    # the rollback itself is reviewed (NEW → OLD), and a second notification does not duplicate it
+    assert (rb.old_image, rb.new_image) == (NEW, OLD)
+    assert e.deploy_event("demo", "podinfo", source="argo_webhook", now=T(21))[0] == "duplicate"
+    assert len(store.list_jobs()) == 2
 
 
 def test_worker_detects_rollback_itself(cfg, store, cluster):

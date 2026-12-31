@@ -93,6 +93,79 @@ def cmd_report(args) -> int:
     return 0
 
 
+def cmd_noise(args) -> int:
+    """Phase 4 noise baseline: split the last N hours into slices, compute per-slice metrics for an unchanged
+    deployment, print mean / std-dev and the threshold rule max(3 × std-dev%, floor)."""
+    import statistics
+    from datetime import timedelta
+
+    from .analyzer import Analyzer, DeployTarget
+
+    cfg = load_config(args.config)
+    ns, dep = args.deployment.split("/", 1)
+    an = Analyzer(cfg, _metrics(cfg, args))
+    end = _parse_time(args.at)
+    slice_s = parse_duration(args.slice)
+    n = int(parse_duration(args.span) / slice_s)
+    t = DeployTarget(ns, dep, None, "", end, end)
+    rows = []
+    for i in range(n, 0, -1):
+        a, b = end - timedelta(seconds=i * slice_s), end - timedelta(seconds=(i - 1) * slice_s)
+        w = an.window_stats("slice", t, None, a, b)
+        if w.pods:
+            rows.append(
+                {
+                    "start": a.isoformat(),
+                    **{
+                        k: getattr(w, k)
+                        for k in (
+                            "cpu_ms_per_request",
+                            "memory_per_pod_mib",
+                            "latency_p95_ms",
+                            "error_rate_pct",
+                            "rps",
+                        )
+                    },
+                }
+            )
+    floors = {
+        "cpu_ms_per_request": cfg.thresholds.cpu_per_request_pct,
+        "memory_per_pod_mib": cfg.thresholds.memory_per_pod_pct,
+        "latency_p95_ms": cfg.thresholds.latency_p95_pct,
+    }
+    summary = {}
+    for k in ("cpu_ms_per_request", "memory_per_pod_mib", "latency_p95_ms", "error_rate_pct"):
+        vals = [r[k] for r in rows if r[k] is not None]
+        if len(vals) < 2:
+            continue
+        mean, sd = statistics.fmean(vals), statistics.stdev(vals)
+        if k == "error_rate_pct":
+            summary[k] = {
+                "mean": round(mean, 3),
+                "stdev_pp": round(sd, 3),
+                "threshold_pp": round(max(3 * sd, cfg.thresholds.error_rate_pp), 2),
+            }
+        else:
+            sd_pct = 100 * sd / mean if mean else 0.0
+            summary[k] = {
+                "mean": round(mean, 4),
+                "stdev_pct": round(sd_pct, 2),
+                "threshold_pct": round(max(3 * sd_pct, floors[k]), 1),
+            }
+    print(
+        json.dumps(
+            {
+                "slices": len(rows),
+                "slice": args.slice,
+                "summary": summary,
+                "rows": rows if args.rows else None,
+            },
+            indent=1,
+        )
+    )
+    return 0
+
+
 def cmd_serve(args) -> int:
     from . import service
 
@@ -136,6 +209,17 @@ def main(argv: list[str] | None = None) -> int:
     r.add_argument("--fixture")
     r.add_argument("--narrator", choices=["template", "claude_code", "api"])
     r.set_defaults(fn=cmd_report)
+
+    nz = sub.add_parser("noise", help="noise baseline for an unchanged deployment (Phase 4)")
+    nz.add_argument("--deployment", required=True)
+    nz.add_argument("--span", default="24h")
+    nz.add_argument("--slice", default="1h")
+    nz.add_argument("--at")
+    nz.add_argument("--rows", action="store_true")
+    nz.add_argument("--prometheus")
+    nz.add_argument("--fixture")
+    nz.add_argument("--record")
+    nz.set_defaults(fn=cmd_noise)
 
     s = sub.add_parser("serve", help="run a service process")
     s.add_argument("process", choices=["api", "scheduler", "worker", "collector", "poller", "all"])
