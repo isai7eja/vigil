@@ -23,6 +23,10 @@ data:
       github_repo: isai7eja/vigil        # demo source lives on branch `demo-src`; GitOps on branch `gitops`
     publishers:
       file: { dir: /artifacts/_published }
+    harness:
+      mcp_config: config/agent-mcp.incluster.json   # the image has `deploy-impact` on PATH, no uv
+    investigations:
+      playbooks_root: /app/playbooks
     artifacts:
       root: /artifacts
       profiles_root: /artifacts/_profiles
@@ -69,7 +73,7 @@ data:
 
     deploy_review:
       enabled: true
-      checkpoints: [15m, 1h]               # Rev 3: short reviews; long-term work belongs to the continuous scan
+      checkpoints: [15m, 1h]               # short reviews; long-term work belongs to the continuous scan
       min_requests: 2000
       last_stable_min_runtime: 1h
       batch_after_superseded: 2
@@ -96,6 +100,12 @@ data:
         checks: [utilization_vs_requests, growth_trend, storage_fill_forecast, restarts_oom,
                  deploy_verdicts_summary, top_waste]
         publish: [slack]
+      - name: daily-digest
+        schedule: "0 9 * * *"
+        scope: { namespaces: ["*"] }
+        window: 24h
+        checks: [investigations_summary, info_flags_digest]
+        publish: [slack, file]
       - name: weekly-right-sizing
         schedule: "0 8 * * 1"
         scope: { namespaces: ["*"] }
