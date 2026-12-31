@@ -18,7 +18,7 @@ spec:
     spec:
       containers:
         - name: podinfo
-          image: demo/podinfo:v2.0.0-cb7b15a
+          image: demo/podinfo:v3.1.0-d806bf4
           imagePullPolicy: Never
           ports:
             - { name: http, containerPort: 9898 }
@@ -28,6 +28,10 @@ spec:
           resources:
             requests: { cpu: 50m, memory: 64Mi }
             limits: { cpu: 500m, memory: 256Mi }
+          volumeMounts: [{ name: flags, mountPath: /flags, readOnly: true }]
+      volumes:
+        # Runtime feature flags, deliberately NOT in GitOps (dev/flags.sh) so flipping one is not a deploy.
+        - { name: flags, configMap: { name: podinfo-flags, optional: true } }
 ---
 apiVersion: v1
 kind: Service
