@@ -1,0 +1,9 @@
+name: memory-growth-per-version
+description: Working-set memory per image of one Deployment, with growth rate (bytes/s over 30m) per image.
+inputs: { deployment: str, window_s: int }
+outputs: { per_image: "list of {image, last_bytes, growth_bytes_per_s, pods}" }
+scope: global
+tags: [memory, leak, version]
+version: 1
+author: human
+approved_by: pending-human-review

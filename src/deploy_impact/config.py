@@ -299,6 +299,10 @@ class InvestigationsCfg(Strict):
     node_inspector_urls: dict[str, str] = Field(
         default_factory=dict
     )  # node -> URL override (dev port-forwards)
+    playbooks_root: str = "playbooks"  # stand-in for the deploy-impact-playbooks repo (decision 0035)
+    sandbox_wall_s: int = 60
+    sandbox_cpu_s: int = 60
+    sandbox_memory_mib: int = 1024
     # evidence validator (plan 2.9)
     number_tolerance: float = 0.01
     text_number_exempt_max_int: int = 10

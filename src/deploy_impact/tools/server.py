@@ -40,6 +40,10 @@ TOOLS: list[tuple[str, ToolAnnotations, str]] = [
     ("get_k8s_events", READ_ONLY, "Kubernetes events (OOMKilled, BackOff, FailedScheduling, ...) since a time."),
     ("kubectl", READ_ONLY, "Read-only kubectl (get, describe, logs, top, events, rollout history|status, auth can-i, explain). Pinned to the run namespace; no shell syntax; secrets redacted."),
     ("node_inspect", READ_ONLY, "Read-only node facts via the node inspector: meminfo, cpuinfo, loadavg, uptime, df, processes (top, by=rss|cpu), process (pid), cgroup (pod_uid), pressure, net_stats, kernel_log, kubelet_log (lines, grep), os_release. Only nodes running this app's pods."),
+    ("list_playbooks", READ_ONLY, "Approved playbooks for this scope (app → cluster → global) with their inputs."),
+    ("run_playbook", READ_ONLY, "Run an approved playbook in the sandbox with typed inputs; returns its JSON result as evidence."),
+    ("run_adhoc_script", READ_ONLY, "Run a short Python script in the sandbox (60s, read-only SDK: from deploy_impact_sdk import prom, k8s, events, git, node, emit). Prefer playbooks."),
+    ("propose_playbook", WRITES_OWN_ARTIFACTS, "Save a script as a proposed playbook for human review (never merged automatically)."),
     ("git_compare", READ_ONLY, "Commits and files changed between two SHAs of the app's repo."),
     ("git_read_file", READ_ONLY, "One file at a SHA (size-limited)."),
     ("kfuse_link", READ_ONLY, "Kfuse traces/logs URL for the app and a time window."),
@@ -91,6 +95,7 @@ def context_from_run(spec: RunSpec) -> ToolContext:
     from deploy_impact.discovery.profiles import ProfileStore
     from deploy_impact.events.source import select_event_source
     from deploy_impact.metrics.source import PrometheusSource
+    from deploy_impact.sandbox.runner import SandboxEnv, k8s_server_of
     from deploy_impact.store.db import Store
     from deploy_impact.tools.evidence import EvidenceRecorder
     from deploy_impact.tools.kube import AgentKubeReader, HttpNodeInspector, inspector_resolver
@@ -120,6 +125,16 @@ def context_from_run(spec: RunSpec) -> ToolContext:
         events=select_event_source(cfg, store, datetime.now(UTC))[0],
         kube=kube,
         inspector=inspector,
+        sandbox=SandboxEnv(
+            namespace=spec.scope.namespace,
+            prometheus_url=spec.prometheus_url,
+            kubeconfig=kubeconfig,
+            cluster_wide_prefixes=inv.cluster_wide_metric_prefixes,
+            inspector_urls=inv.node_inspector_urls,
+            github_repo=cfg.git.github_repo or None,
+            github_api=cfg.git.github_api,
+            k8s_server=k8s_server_of(kubeconfig),
+        ),
         store=store,
         kubectl=lambda args: run_kubectl(args, kubeconfig, inv.tool_timeout_s, inv.tool_max_output_bytes),
         git=lambda repo: make_provider(cfg, repo),

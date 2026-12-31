@@ -1,0 +1,9 @@
+name: throttling-vs-limits
+description: CFS throttling ratio per container next to CPU usage and the CPU limit.
+inputs: { deployment: str }
+outputs: { containers: "list of {pod, container, throttled_ratio, cpu_cores, limit_cores}" }
+scope: global
+tags: [cpu, throttling, limits]
+version: 1
+author: human
+approved_by: pending-human-review

@@ -1,0 +1,9 @@
+name: oom-timeline
+description: OOMKilled terminations, restarts in the window, memory vs limit per container, and recent events.
+inputs: { deployment: str, window_s: int }
+outputs: { containers: "list of {pod, container, last_reason, restarts_in_window, working_set_bytes, limit_bytes}", events: list }
+scope: global
+tags: [memory, oom, restarts]
+version: 1
+author: human
+approved_by: pending-human-review

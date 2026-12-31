@@ -15,6 +15,7 @@ import logging
 from collections.abc import Callable
 from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta
+from pathlib import Path
 from typing import Any, Protocol
 from urllib.parse import urlencode
 
@@ -24,6 +25,8 @@ from deploy_impact.discovery.profiles import ProfileStore
 from deploy_impact.events.collector import KEEP_REASONS
 from deploy_impact.events.source import EventSource
 from deploy_impact.metrics.source import MetricsError, RangeSource
+from deploy_impact.playbooks import PlaybookError, resolve
+from deploy_impact.sandbox.runner import SandboxEnv, SandboxLimits, SandboxResult, run_script
 from deploy_impact.scheduler.versions import timeline
 from deploy_impact.scope import Scope
 from deploy_impact.store.db import Job
@@ -76,6 +79,7 @@ class ToolContext:
     git: GitFactory
     retention_s: int | None
     inspector: NodeInspector | None = None
+    sandbox: SandboxEnv | None = None  # None: scripts and playbooks are unavailable in this environment
     now: Callable[[], datetime] = field(default=lambda: datetime.now(UTC))
 
 
@@ -104,6 +108,7 @@ class ToolBox:
         self.ctx = ctx
         self.submitted: FindingsIn | None = None
         self._charts = 0
+        self._scripts = 0
 
     # --- scope ---
     def _app_scope(self, app: str | None) -> Scope:
@@ -335,6 +340,68 @@ class ToolBox:
         self.ctx.recorder.audit("node_inspect", {"params": params, "identity": "node-inspector", "ok": True})
         ev = self.ctx.recorder.record("node_inspect", params, result)
         return {"evidence_id": ev.id, "node": node, "command": command, "result": result}
+
+    # --- playbooks and scripts (plan 2.11 sandbox) ---
+    def _limits(self) -> SandboxLimits:
+        inv = self.ctx.cfg.investigations
+        return SandboxLimits(wall_s=inv.sandbox_wall_s, cpu_s=inv.sandbox_cpu_s, memory_mib=inv.sandbox_memory_mib,
+                             output_bytes=inv.tool_max_output_bytes)  # fmt: skip
+
+    def _sandbox_result(self, kind: str, params: dict[str, Any], r: SandboxResult) -> dict[str, Any]:
+        self.ctx.recorder.audit(kind, {"params": params, "exit_code": r.exit_code, "killed": r.killed,
+                                       "violations": r.violations, "duration_s": round(r.duration_s, 3),
+                                       "stderr_tail": redact(r.stderr[-2000:])})  # fmt: skip
+        if not r.ok:
+            reason = r.killed or "; ".join(r.violations) or (r.stderr.strip().splitlines() or ["failed"])[-1]
+            raise ToolError(f"{kind} failed: {redact(reason)}")
+        ev = self.ctx.recorder.record(kind, params, r.result)
+        return {"evidence_id": ev.id, "result": r.result, "stdout": redact(r.stdout[-4000:])}
+
+    def list_playbooks(self) -> dict[str, Any]:
+        pbs = resolve(Path(self.ctx.cfg.investigations.playbooks_root), self.ctx.scope)
+        rows = [{"name": p.name, "description": p.description, "inputs": p.inputs, "scope": p.scope,
+                 "tags": p.tags, "version": p.version, "approved_by": p.approved_by} for p in pbs.values()]  # fmt: skip
+        return {"playbooks": sorted(rows, key=lambda r: str(r["name"]))}
+
+    def run_playbook(self, name: str, inputs: dict[str, Any] | None = None) -> dict[str, Any]:
+        params = {"name": name, "inputs": inputs or {}}
+        if self.ctx.sandbox is None:
+            raise ToolError("the sandbox is not available in this environment")
+        pb = resolve(Path(self.ctx.cfg.investigations.playbooks_root), self.ctx.scope).get(name)
+        if pb is None:
+            raise self._reject("run_playbook", params, f"unknown playbook {name}; see list_playbooks")
+        try:
+            ins = pb.check_inputs(inputs or {})
+        except PlaybookError as e:
+            raise self._reject("run_playbook", params, str(e)) from e
+        r = run_script(pb.code(), ins, self.ctx.sandbox, self._limits())
+        return self._sandbox_result("playbook", params | {"version": pb.version}, r)
+
+    def run_adhoc_script(self, code: str, purpose: str) -> dict[str, Any]:
+        """Python using only the sandbox SDK; saved under the investigation's scripts/ before it runs."""
+        if not self.ctx.cfg.investigations.allow_adhoc_scripts:
+            raise ToolError("ad-hoc scripts are disabled (investigations.allow_adhoc_scripts)")
+        if self.ctx.sandbox is None:
+            raise ToolError("the sandbox is not available in this environment")
+        rec = self.ctx.recorder
+        self._scripts += 1
+        slug = "".join(c if c.isalnum() else "_" for c in purpose.lower())[:40].strip("_") or "script"
+        ref = rec.artifacts.write_text(rec.scope, "investigations", rec.job_id, f"scripts/{self._scripts:02d}_{slug}.py",
+                                       f"# purpose: {purpose}\n{code}")  # fmt: skip
+        r = run_script(code, {}, self.ctx.sandbox, self._limits())
+        return self._sandbox_result("adhoc_script", {"purpose": purpose, "script": ref}, r)
+
+    def propose_playbook(self, name: str, code: str, manifest: dict[str, Any]) -> dict[str, Any]:
+        """Stores a proposal for human review. No playbook repository is connected, so no PR is opened."""
+        rec = self.ctx.recorder
+        safe = "".join(c if c.isalnum() or c == "-" else "-" for c in name.lower())[:60]
+        man = manifest | {"name": safe, "author": "agent", "approved_by": "", "proposed_by_job": rec.job_id}
+        rec.artifacts.write_text(rec.scope, "investigations", rec.job_id, f"proposals/{safe}/run.py", code)
+        ref = rec.artifacts.write_json(
+            rec.scope, "investigations", rec.job_id, f"proposals/{safe}/playbook.json", man
+        )
+        rec.audit("propose_playbook", {"name": safe, "ref": ref})
+        return {"proposed": safe, "ref": ref, "note": "saved for human review; nothing was merged or opened"}
 
     # --- code ---
     def _git(self, s: Scope) -> GitProvider:

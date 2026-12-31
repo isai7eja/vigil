@@ -1,0 +1,9 @@
+name: cpu-per-request-by-endpoint
+description: Request rate and p95 latency per path (app histogram), next to the Deployment's CPU per request.
+inputs: { deployment: str }
+outputs: { cpu_per_request_ms: float, endpoints: "list of {path, rps, p95_s}" }
+scope: global
+tags: [cpu, latency, endpoint]
+version: 1
+author: human
+approved_by: pending-human-review

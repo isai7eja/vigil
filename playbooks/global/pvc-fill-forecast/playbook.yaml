@@ -1,0 +1,9 @@
+name: pvc-fill-forecast
+description: PVC usage ratio and the predict_linear forecast of seconds until full (kubelet volume stats).
+inputs: { horizon_s: int }
+outputs: { pvcs: "list of {pvc, used_ratio, predicted_ratio_at_horizon}" }
+scope: global
+tags: [storage, pvc, forecast]
+version: 1
+author: human
+approved_by: pending-human-review
