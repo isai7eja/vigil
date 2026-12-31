@@ -1,4 +1,4 @@
-"""MetricsSource interface (D4): Prometheus HTTP API now, Kfuse PromQL endpoint later with identical queries.
+"""MetricsSource interface: Prometheus HTTP API now, Kfuse PromQL endpoint later with identical queries.
 
 Only instant queries are used; window statistics are expressed in PromQL (rate over [L], subqueries), so a
 whole window is one HTTP call and results are deterministic for a given evaluation time.
@@ -122,7 +122,7 @@ class PrometheusSource:
             raise MetricsError(f"bad prometheus response: {e}; query={promql[:200]}") from e
 
     def runtime_retention_seconds(self) -> int | None:
-        """D5: read Prometheus' configured TSDB retention (None if unknown)."""
+        """Read Prometheus' configured TSDB retention (None if unknown)."""
         from deploy_impact.config import parse_duration
 
         try:

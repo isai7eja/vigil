@@ -1,4 +1,4 @@
-"""Agent tools (plan 2.11) as plain methods, testable without an LLM; `server.py` exposes them over MCP.
+"""Agent tools as plain methods, testable without an LLM; `server.py` exposes them over MCP.
 
 Every data-returning tool stores an evidence record and returns its `evidence_id`. Scope checks: the run is
 pinned to one scope (normally an app); tools only accept apps inside it, PromQL must select the run's
@@ -65,7 +65,7 @@ class ToolContext:
     """Everything a run's tools need. Built once per investigation run.
 
     Attributes:
-        retention_s: Prometheus retention (D5) used to cap ranges; None if unknown.
+        retention_s: Prometheus retention used to cap ranges; None if unknown.
         now: evaluation time of the run (fixed in tests).
     """
 
@@ -183,7 +183,7 @@ class ToolBox:
         step: str | None = None,
         cluster_wide: bool = False,
     ) -> dict[str, Any]:
-        """Range query (plan 2.11): namespace-scoped, range ≤ retention, ≤ promql_max_points per series."""
+        """Range query: namespace-scoped, range ≤ retention, ≤ promql_max_points per series."""
         inv = self.ctx.cfg.investigations
         params = {"query": query, "start": start, "end": end, "step": step, "cluster_wide": cluster_wide}
         now = self.ctx.now()
@@ -286,7 +286,7 @@ class ToolBox:
         return {"evidence_id": ev.id, "source": self.ctx.events.name, "events": evs}
 
     def kubectl(self, command: str) -> dict[str, Any]:
-        """Read-only kubectl with the agent identity, pinned to the run's namespace (plan 2.16)."""
+        """Read-only kubectl with the agent identity, pinned to the run's namespace."""
         params = {"command": command}
         try:
             args = check_args(command, self.ctx.scope.namespace)
@@ -322,7 +322,7 @@ class ToolBox:
         lines: int | None = None,
         grep: str | None = None,
     ) -> dict[str, Any]:
-        """Fixed read-only node commands via the inspector (plan 2.16). Only nodes running this app's pods."""
+        """Fixed read-only node commands via the inspector. Only nodes running this app's pods."""
         params: dict[str, Any] = {"node": node, "command": command}
         args = {k: str(v) for k, v in
                 {"pid": pid, "pod_uid": pod_uid, "top": top, "by": by, "lines": lines, "grep": grep}.items()
@@ -353,7 +353,7 @@ class ToolBox:
         ev = self.ctx.recorder.record("node_inspect", params, result)
         return {"evidence_id": ev.id, "node": node, "command": command, "result": result}
 
-    # --- playbooks and scripts (plan 2.11 sandbox) ---
+    # --- playbooks and scripts (sandboxed) ---
     def _limits(self) -> SandboxLimits:
         inv = self.ctx.cfg.investigations
         return SandboxLimits(wall_s=inv.sandbox_wall_s, cpu_s=inv.sandbox_cpu_s, memory_mib=inv.sandbox_memory_mib,
@@ -466,7 +466,7 @@ class ToolBox:
 
     def kfuse_link(self, signal: str, start: str, end: str, app: str | None = None) -> dict[str, Any]:
         """Kfuse trace/log URL for the app and window. URL shape is an assumption until a real tenant is
-        available (decision 0029)."""
+        available."""
         s = self._app_scope(app)
         base = self.ctx.cfg.events.kfuse_url.rstrip("/")
         if not base:

@@ -1,4 +1,4 @@
-"""Startup self-check of the agent identity (plan 2.16 layer 4).
+"""Startup self-check of the agent identity.
 
 Runs with the agent's own credentials: `SelfSubjectRulesReview` per namespace (what `kubectl auth can-i
 --list` shows) plus explicit `SelfSubjectAccessReview`s for cluster-scoped dangers (nodes/proxy,

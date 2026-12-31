@@ -1,4 +1,4 @@
-"""Phase 7.1: every domain query is scoped (cluster always), and the 0002 migration backfills scope columns."""
+"""Every domain query is scoped (cluster always), and the 0002 migration backfills scope columns."""
 
 from __future__ import annotations
 

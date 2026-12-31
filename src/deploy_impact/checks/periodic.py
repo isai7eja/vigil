@@ -1,4 +1,4 @@
-"""Periodic health report checks (Phase 6 slice 6 + right-sizing/cost slice 10)."""
+"""Periodic health report checks, including right-sizing and cost."""
 
 from __future__ import annotations
 
@@ -359,7 +359,7 @@ class PeriodicReporter:
         }
 
     def check_right_sizing(self, ctx: _Ctx) -> Section:
-        """Rolling right-sizing (2.4): per-Deployment window, cut at the newest usage-changing version."""
+        """Rolling right-sizing: per-Deployment window, cut at the newest usage-changing version."""
         rs, cost, now = self.cfg.right_sizing, self.cfg.cost, ctx["now"]
         apps = self._usage(ctx)
         deps = sorted(set(apps["cpu_req"]) | set(apps["mem_req"]))

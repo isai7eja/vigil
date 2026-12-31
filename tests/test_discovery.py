@@ -1,4 +1,4 @@
-"""Phase 7.10: environment + app profiles; recorded on kind, so the profiles must match that cluster."""
+"""Environment + app profiles; recorded on kind, so the profiles must match that cluster."""
 
 from __future__ import annotations
 

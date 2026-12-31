@@ -1,4 +1,4 @@
-# Cluster-wide READ-ONLY access (Section 2.7): get/list/watch on pods, replicasets, deployments, events,
+# Cluster-wide READ-ONLY access: get/list/watch on pods, replicasets, deployments, events,
 # namespaces, and Argo CD Applications (poller). No secrets, no writes.
 apiVersion: v1
 kind: ServiceAccount

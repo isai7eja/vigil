@@ -1,6 +1,6 @@
 # Playbook library
 
-Stand-in for the separate `deploy-impact-playbooks` repository (plan 2.8, decision 0035) until that repository
+Stand-in for the separate `deploy-impact-playbooks` repository until that repository
 exists. Layout: `global/{name}/`, `clusters/{cluster}/{name}/`, `apps/{cluster}/{namespace}/{app}/{name}/`.
 The narrowest scope wins on name clashes (app → cluster → global).
 

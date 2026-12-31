@@ -252,7 +252,7 @@ class Analyzer:
             )
             m = out[-1]
             if m.status == "improvement" and window_s < MEMORY_IMPROVEMENT_MIN_WINDOW_S:
-                # Phase 4 finding: young pods hold less memory (cold caches, small heaps). A drop right after a
+                # Measured on kind: young pods hold less memory (cold caches, small heaps). A drop right after a
                 # rollout is pod age, not the code; only longer windows can show a real improvement.
                 m.status = "ok"
                 m.note = (

@@ -1,4 +1,4 @@
-"""Phase 8.5/8.6/8.7/8.9: investigation jobs end to end with a scripted agent (no LLM): lifecycle states,
+"""Investigation jobs end to end with a scripted agent (no LLM): lifecycle states,
 budgets, the self-check gate, the evidence validator in the loop, and the Block Kit file output."""
 
 from __future__ import annotations

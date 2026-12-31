@@ -1,4 +1,4 @@
-"""Findings contract (`submit_findings` input) and the deterministic evidence validator (plan 2.9).
+"""Findings contract (`submit_findings` input) and the deterministic evidence validator.
 
 Rules, applied after the run and before anything is published:
 - every finding references at least one evidence id recorded in THIS run;

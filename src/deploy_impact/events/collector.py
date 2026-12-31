@@ -1,6 +1,6 @@
 """Event collector: stores Kubernetes events before they expire (~1h) and container OOMKills.
 
-Finding (Phase 4): the kubelet emits no `OOMKilled` Event for containers — the OOM shows up only in pod status
+Finding: the kubelet emits no `OOMKilled` Event for containers — the OOM shows up only in pod status
 (`lastState.terminated.reason`). So this also watches Pods and records each OOMKilled termination as a
 synthetic event (uid = pod uid / container / restartCount). Resumes from the last stored resourceVersion.
 """

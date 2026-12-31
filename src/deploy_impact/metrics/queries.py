@@ -64,8 +64,8 @@ def version_pods(namespace: str, deployment: str, image: str | None, window_s: i
 
 @dataclass(frozen=True)
 class Series:
-    """Source of per-container usage. `recorded` (default, Phase 7.7): the deploy_impact:* recording rules,
-    which already apply the Section 4 rules and keep `pod`/`container` labels, so exact-pod selection still
+    """Source of per-container usage. `recorded` (default): the deploy_impact:* recording rules,
+    which already apply the metric rules and keep `pod`/`container` labels, so exact-pod selection still
     works. `raw`: cAdvisor directly (replaying fixtures recorded before the rules existed).
     """
 
@@ -319,8 +319,8 @@ def rec_pvc_days_until_full(ns_sel: str) -> str:
     )
 
 
-# ---------- recording-rule equivalence (Phase 7.7) ----------
-# Each pair: (raw expression applying the Section 4 rules directly, recorded deploy_impact:* expression),
+# ---------- recording-rule equivalence ----------
+# Each pair: (raw expression applying the metric rules directly, recorded deploy_impact:* expression),
 # one series per (namespace, deployment). `deploy-impact verify-rules` evaluates both at the instant of the
 # last rule evaluation (RULE_EVAL_TIME), where they must agree within 1%.
 
@@ -353,7 +353,7 @@ def rule_equivalence(ns_sel: str, rate_w: str = "5m") -> dict[str, tuple[str, st
     }
 
 
-# ---------- discovery (Phase 7.10) ----------
+# ---------- discovery ----------
 # Instant queries only, so discovery runs against any Prometheus-compatible endpoint and replays from fixtures.
 
 SECTION4_METRICS = (

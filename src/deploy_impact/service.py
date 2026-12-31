@@ -27,7 +27,7 @@ STOP = threading.Event()
 SCHED_INTERVAL_S = 30
 WORKER_IDLE_S = 5
 POLL_INTERVAL_S = 120
-DISCOVERY_EVERY_S = 3600  # event-source discovery and collector pruning (plan 2.15: startup and hourly)
+DISCOVERY_EVERY_S = 3600  # event-source discovery and collector pruning (at startup, then hourly)
 SCAN_SLOT_KEEP = timedelta(days=1)
 FLAG_COUNTER_KEEP = timedelta(hours=2)
 DISCOVERY_JOBS_LOOKBACK = 500  # recent deploy reviews scanned for each app's Argo Application
@@ -56,6 +56,7 @@ def build(config_path: str) -> tuple[ConfigHolder, Engine]:
         engine.artifacts,
         on_accept=_enqueue_investigation(store),
         app_allows=_investigations_allowed,
+        on_dedupe=_attach_deduped(store),
     )
     engine.events, why = select_event_source(cfg, store, datetime.now(UTC))
     log.info("Kubernetes events from %s (%s)", engine.events.name, why)
@@ -63,7 +64,7 @@ def build(config_path: str) -> tuple[ConfigHolder, Engine]:
 
 
 def _enqueue_investigation(store: Store) -> Callable[[Flag, str | None], None]:
-    """Accepted flag → queued investigation job (Phase 8.6); a worker with an agent runner picks it up."""
+    """Accepted flag → queued investigation job; a worker with an agent runner picks it up."""
     from deploy_impact.harness.investigate import enqueue
 
     def on_accept(flag: Flag, ref: str | None) -> None:
@@ -71,6 +72,19 @@ def _enqueue_investigation(store: Store) -> Callable[[Flag, str | None], None]:
         log.info("flag %s queued as investigation %s", flag.fingerprint, job.id if job else "(duplicate)")
 
     return on_accept
+
+
+def _attach_deduped(store: Store) -> Callable[[Flag], None]:
+    """Deduped flag → timeline entry on the investigation it was deduped against."""
+    from deploy_impact.harness.investigate import attach_flag
+
+    def on_dedupe(flag: Flag) -> None:
+        job_id = attach_flag(store, flag, datetime.now(UTC))
+        log.info(
+            "flag %s (%s) attached to investigation %s", flag.fingerprint, flag.scope, job_id or "(none)"
+        )
+
+    return on_dedupe
 
 
 def _investigations_allowed(flag: Flag) -> bool:
@@ -93,6 +107,7 @@ def make_dispatcher(engine: Engine) -> FlagDispatcher:
         engine.artifacts,
         on_accept=_enqueue_investigation(engine.store),
         app_allows=_investigations_allowed,
+        on_dedupe=_attach_deduped(engine.store),
     )
 
 
@@ -127,7 +142,7 @@ def scan_once(engine: Engine, dispatcher: FlagDispatcher, now: datetime) -> list
 
 
 def discover(engine: Engine, now: datetime, only_new: bool) -> list[str]:
-    """Profiles (7.10): full refresh once per hour across replicas (slot), new apps after every scan."""
+    """Profiles: full refresh once per hour across replicas (slot), new apps after every scan."""
     from deploy_impact.discovery.profiles import ProfileStore, refresh
 
     cfg = engine.cfg
@@ -158,7 +173,7 @@ def discover(engine: Engine, now: datetime, only_new: bool) -> list[str]:
 
 
 def scan_loop(engine: Engine) -> None:
-    """Continuous scan (plan 2.4) plus housekeeping: artifact retention and old scan slots."""
+    """Continuous scan plus housekeeping: artifact retention and old scan slots."""
     dispatcher = make_dispatcher(engine)
     last_cleanup = datetime.min.replace(tzinfo=UTC)
     while not STOP.is_set():
@@ -187,7 +202,7 @@ def scan_loop(engine: Engine) -> None:
 
 
 def check_retention(holder: ConfigHolder, prom: PrometheusSource) -> None:
-    """D5: warn (and the analyzer caps) when Prometheus keeps less than the longest configured window."""
+    """Warn (and the analyzer caps) when Prometheus keeps less than the longest configured window."""
     from deploy_impact.config import parse_duration
 
     ret = prom.runtime_retention_seconds()
@@ -275,7 +290,7 @@ def poller_loop(engine: Engine) -> None:
 
 
 def collector_run(engine: Engine) -> None:
-    """Fallback event collector (D24): runs only while discovery finds no Kfuse events for this cluster."""
+    """Fallback event collector: runs only while discovery finds no Kfuse events for this cluster."""
     from deploy_impact.events.collector import EventCollector
 
     started = False

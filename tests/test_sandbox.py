@@ -1,4 +1,4 @@
-"""Phase 8.3/8.4 acceptance: scripts that reach a non-allowed host, write outside temp, spawn processes, or run
+"""Scripts that reach a non-allowed host, write outside temp, spawn processes, or run
 too long are stopped and reported; playbooks resolve app → cluster → global and are run with typed inputs."""
 
 from __future__ import annotations

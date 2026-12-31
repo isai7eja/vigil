@@ -1,5 +1,5 @@
-# deploy-impact recording + alert rules (plan 2.15). Deployed by Argo CD with the service, never created by
-# the service or the agent. The Section 4 metric rules are applied here once; scans, reviews and
+# deploy-impact recording + alert rules. Deployed by Argo CD with the service, never created by
+# the service or the agent. The metric rules are applied here once; scans, reviews and
 # right-sizing read the deploy_impact:* series so every consumer gets identical numbers.
 apiVersion: monitoring.coreos.com/v1
 kind: PrometheusRule
@@ -84,7 +84,7 @@ spec:
               kube_pod_container_resource_limits * on (namespace, pod) group_left (deployment) deploy_impact:pod_deployment:info
             )
 
-        # Traffic from ingress-nginx. Assumption: backend Service name == Deployment name (decision 0012).
+        # Traffic from ingress-nginx. Assumption: backend Service name == Deployment name.
         - record: deploy_impact:deployment_requests:rate5m
           expr: |
             sum by (namespace, deployment) (
@@ -136,7 +136,7 @@ spec:
                 max by (namespace, pod, container) (kube_pod_container_status_last_terminated_reason{reason="OOMKilled"})
               * on (namespace, pod) group_left (deployment) deploy_impact:pod_deployment:info
             ) >= 3
-          labels: { severity: warning, source: deploy-impact }
+          labels: { severity: critical, source: deploy-impact }
           annotations:
             summary: "{{ $labels.namespace }}/{{ $labels.deployment }}: {{ $value | printf \"%.0f\" }} OOMKilled restarts in 15m"
         - alert: DeployImpactErrorSpike
@@ -159,6 +159,21 @@ spec:
           labels: { severity: warning, source: deploy-impact }
           annotations:
             summary: "{{ $labels.namespace }}/{{ $labels.persistentvolumeclaim }} predicted full within 7d"
+        - alert: DeployImpactMemoryForecast
+          # Working set trend over 6h projected 4h ahead reaches the container's memory limit (containers
+          # without a limit are skipped by the `> 0` guard). Catches slow leaks before the first OOMKill.
+          expr: |
+            max by (namespace, deployment) (
+                predict_linear(deploy_impact:container_memory_working_set:bytes[6h], 4 * 3600)
+              >= on (namespace, pod, container) group_left ()
+                max by (namespace, pod, container) (
+                  kube_pod_container_resource_limits{resource="memory", container!="", container!="POD"} > 0
+                )
+            )
+          for: 30m
+          labels: { severity: warning, source: deploy-impact }
+          annotations:
+            summary: "{{ $labels.namespace }}/{{ $labels.deployment }}: working set projected to reach the memory limit within 4h"
         - alert: DeployImpactCrashLoop
           expr: |
             max by (namespace, deployment) (
@@ -166,6 +181,6 @@ spec:
               * on (namespace, pod) group_left (deployment) deploy_impact:pod_deployment:info
             ) > 0
           for: 5m
-          labels: { severity: warning, source: deploy-impact }
+          labels: { severity: critical, source: deploy-impact }
           annotations:
             summary: "{{ $labels.namespace }}/{{ $labels.deployment }} in CrashLoopBackOff"

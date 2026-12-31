@@ -1,4 +1,4 @@
-"""Phase 7.6: Deployment annotations override config per app; invalid values are logged and ignored."""
+"""Deployment annotations override config per app; invalid values are logged and ignored."""
 
 from __future__ import annotations
 

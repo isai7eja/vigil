@@ -1,4 +1,4 @@
-"""Scope and size checks for agent-supplied PromQL (plan 2.11 `promql_query`).
+"""Scope and size checks for agent-supplied PromQL (the `promql_query` tool).
 
 The agent may only read series of its own namespace. Every vector selector in the query must carry an exact
 `namespace="<scope namespace>"` matcher. A selector without a namespace matcher is allowed only when the
@@ -219,7 +219,7 @@ _ARITH = set("+-*/%^")
 
 def has_value_literals(q: str) -> bool:
     """True if a numeric literal takes part in arithmetic (`4321 + 0*up`, `vector(4321)`), so the result's
-    numbers may not come from data. Such evidence is not citable for numbers (decision 0030). Literals as
+    numbers may not come from data. Such evidence is not citable for numbers. Literals as
     thresholds (`> 0.05`), function parameters (`histogram_quantile(0.95, ...)`), durations and unit factors
     (`* 1000`) are fine."""
     i, n = 0, len(q)

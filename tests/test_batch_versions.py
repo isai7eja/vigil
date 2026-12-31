@@ -1,4 +1,4 @@
-"""Phase 7.4: last stable version, vs-last-stable comparison, batch reviews of deploy trains."""
+"""Last stable version, vs-last-stable comparison, batch reviews of deploy trains."""
 
 from __future__ import annotations
 
@@ -120,7 +120,7 @@ def test_regression_only_vs_last_stable_still_raises_a_flag(cfg, store, cluster)
 
 
 def test_last_stable_that_ran_shorter_than_the_new_version_is_informational_only(cfg, store, cluster):
-    """Decision 0028: a short-lived last stable version has younger pods; it must not turn a verdict."""
+    """A short-lived last stable version has younger pods; it must not turn a verdict."""
     cfg.dev.time_scale = 1.0
     cfg.deploy_review.batch_after_superseded = 5
     cfg.deploy_review.last_stable_min_runtime = "1m"

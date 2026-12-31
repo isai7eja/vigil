@@ -1,4 +1,4 @@
-"""Narration (Section 2.6). TemplateNarrator is the default and the fallback; narration never blocks a verdict.
+"""Narration. TemplateNarrator is the default and the fallback; narration never blocks a verdict.
 
 LLM narrators only phrase the analyzer JSON. Every number in their text must exist in that JSON
 (number-traceability check), otherwise the template text is used.

@@ -1,4 +1,4 @@
-"""Structured read-only Kubernetes views for agent tools, using the agent ServiceAccount (plan 2.16 layer 1).
+"""Structured read-only Kubernetes views for agent tools, using the agent ServiceAccount.
 
 `get_rollout_history` and `get_pod_status` return structured data (numbers the validator can check) rather
 than kubectl text. The ApiClient is built from the agent kubeconfig, never from the service's own identity.
@@ -26,7 +26,7 @@ def agent_kubeconfig(configured: str | None) -> str | None:
     """Resolve the agent identity, failing closed.
 
     Returns the kubeconfig path, or None for the in-cluster ServiceAccount (the tool-server pod runs as the
-    agent SA, decision 0034). Never falls back to a default kubeconfig, which is usually an admin identity.
+    agent SA). Never falls back to a default kubeconfig, which is usually an admin identity.
     """
     if configured:
         if not Path(configured).is_file():

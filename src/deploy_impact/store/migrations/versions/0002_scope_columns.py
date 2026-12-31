@@ -3,7 +3,7 @@
 Revision ID: 0002
 Revises: 0001
 
-Backfill: jobs.app = deployment (decision 0013); jobs.cluster and events.cluster = the running service's
+Backfill: jobs.app = deployment; jobs.cluster and events.cluster = the running service's
 cluster name (passed by `service.migrate()` as the `deploy_impact.cluster` option), else the most common
 non-null jobs.cluster, else "unknown".
 """

@@ -1,9 +1,9 @@
-"""Version timeline of one Deployment, derived from its deploy_review jobs (plan 2.4).
+"""Version timeline of one Deployment, derived from its deploy_review jobs.
 
 Every image change creates exactly one deploy_review job (dedupe key includes the image), so the jobs table
 already is the version history; no second copy is kept. The version running before the first job (the
 job's `old_image`) has unknown runtime and is treated as stable: it was running when deploy-impact started
-watching (decision 0015).
+watching.
 """
 
 from __future__ import annotations

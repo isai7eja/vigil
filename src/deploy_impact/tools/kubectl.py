@@ -1,4 +1,4 @@
-"""Read-only `kubectl` for the agent (plan 2.16 layers 3 and 4) and output redaction.
+"""Read-only `kubectl` for the agent and output redaction.
 
 Layer 1 is the agent ServiceAccount, which cannot write; this module is defence in depth: the command is
 split with `shlex`, checked against an allowlist and run with an argument list (never a shell). Rejections
@@ -19,7 +19,7 @@ ALLOWED = {
     "get", "describe", "logs", "top", "events", "explain", "api-resources", "api-versions", "version",
 }  # fmt: skip
 ALLOWED_PAIRS = {("auth", "can-i"), ("rollout", "history"), ("rollout", "status")}
-# Flag allowlist (plan 2.16 layer 3). Every token starting with "-" must be one of these, written as
+# Flag allowlist. Every token starting with "-" must be one of these, written as
 # `--flag`, `--flag=value`, `--flag value` or `-x value`; bundled (`-Ao`) or attached (`-nX`) short flags are
 # refused, so pflag shorthand cannot smuggle a second namespace, -A or -f past the check.
 VALUE_FLAGS = {

@@ -1,10 +1,12 @@
 """Flag intake: every flag (detector scan, deploy review, Alertmanager) goes through one dedupe point.
 
-Rules (plan 2.7 / Phase 7.8):
+Rules:
 - triggers not listed in `investigations.triggers`, or investigations disabled → recorded, not dispatched;
 - same fingerprint (cluster, namespace, app, family) within `cooldown_per_fingerprint` → deduped;
-- `max_per_hour` accepted flags per cluster → further flags are rate-limited (recorded, not dispatched).
-Accepted flags are written to the artifact store; Phase 8 turns them into investigation jobs.
+- `max_per_hour` accepted flags per cluster → further flags are rate-limited (recorded, not dispatched);
+- severity `info` → appended to the day's digest artifact, never an investigation.
+Accepted flags are written to the artifact store; `on_accept` turns them into investigation jobs. A deduped flag
+is passed to `on_dedupe` so it can be attached to the open investigation's timeline.
 """
 
 from __future__ import annotations
@@ -19,7 +21,8 @@ from deploy_impact.config import Config, parse_duration
 from deploy_impact.detector.flags import Flag
 
 log = logging.getLogger(__name__)
-Outcome = Literal["accepted", "deduped", "rate_limited", "not_enabled"]
+Outcome = Literal["accepted", "deduped", "rate_limited", "not_enabled", "digest"]
+DIGEST_JOB = "_digest"
 
 
 class KVStore(Protocol):
@@ -35,7 +38,8 @@ class FlagDispatcher:
         cfg_fn: returns the current config (hot reload).
         kv: key-value store for per-fingerprint cooldown and the hourly counter.
         artifacts: where accepted flags are written (`investigations/<fingerprint>-<ts>/flag.json`).
-        on_accept: optional callback for accepted flags (Phase 8: create the investigation job).
+        on_accept: optional callback for accepted flags (creates the investigation job).
+        on_dedupe: optional callback for deduped flags (attach them to the open investigation).
     """
 
     def __init__(
@@ -45,8 +49,10 @@ class FlagDispatcher:
         artifacts: ArtifactStore | None = None,
         on_accept: Callable[[Flag, str | None], None] | None = None,
         app_allows: Callable[[Flag], bool] | None = None,
+        on_dedupe: Callable[[Flag], None] | None = None,
     ):
         self.cfg_fn, self.kv, self.artifacts, self.on_accept = cfg_fn, kv, artifacts, on_accept
+        self.on_dedupe = on_dedupe
         self.app_allows = app_allows  # deploy-impact/investigations annotation
 
     def submit(self, flag: Flag, now: datetime) -> Outcome:
@@ -60,6 +66,13 @@ class FlagDispatcher:
         ):
             log.info("flag %s (%s) recorded; trigger not enabled for investigation", fp, flag.trigger)
             return "not_enabled"
+        if flag.severity == "info":
+            if self.artifacts is not None:
+                self.artifacts.write_json(flag.scope, "investigations", f"{DIGEST_JOB}/{now.strftime('%Y-%m-%d')}",
+                                          f"{fp}-{now.strftime('%H%M%S')}.json",
+                                          flag.model_dump(mode="json") | {"fingerprint": fp})  # fmt: skip
+            log.info("flag %s (info) added to the daily digest", fp)
+            return "digest"
         key = f"flag:{fp}"
         cooldown = timedelta(seconds=parse_duration(inv.cooldown_per_fingerprint))
         claim = {"accepted_at": now.isoformat(), "trigger": flag.trigger, "source": flag.source, "deduped": 0}
@@ -75,6 +88,8 @@ class FlagDispatcher:
         # One atomic claim per fingerprint: two replicas submitting at once get exactly one "accepted".
         if self.kv.kv_update(key, take) is not claim:
             log.info("flag %s deduped (cooldown %s)", fp, inv.cooldown_per_fingerprint)
+            if self.on_dedupe is not None:
+                self.on_dedupe(flag)
             return "deduped"
         hour_key = f"flags-hour:{flag.scope.cluster}:{now.strftime('%Y%m%dT%H')}"
 

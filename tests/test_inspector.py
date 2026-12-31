@@ -1,4 +1,4 @@
-"""Phase 8.2: node inspector (fixed commands over read-only host files), its pod spec, the agent RBAC and the
+"""Node inspector (fixed commands over read-only host files), its pod spec, the agent RBAC and the
 startup self-check."""
 
 from __future__ import annotations

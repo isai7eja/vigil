@@ -1,10 +1,10 @@
-"""Investigation jobs (plan 8.6): accepted flag → queued job → one agent run → validated findings → publish.
+"""Investigation jobs: accepted flag → queued job → one agent run → validated findings → publish.
 
 States: `queued → running → published | no_findings | rejected | failed | budget_exceeded`.
 - budgets: per-run (runner max turns / max USD), concurrency (`max_concurrent` running), daily USD per
   cluster; the hourly cap is applied earlier by the FlagDispatcher. Over budget → `budget_exceeded`, only the
   deterministic verdict stands.
-- `rejected`: the agent identity failed its read-only self-check, so no agent may run (plan 2.16 layer 4).
+- `rejected`: the agent identity failed its read-only self-check, so no agent may run.
 - `failed`: the runner errored and nothing was submitted (retried up to `MAX_ATTEMPTS` with a new run id).
 """
 
@@ -51,9 +51,35 @@ class Endpoints:
 Publish = Callable[[Job, ValidatedFindings | None, RunResult | None, list[str]], list[str]]
 
 
+DEPLOY_TRIGGERS = {"deploy_regression", "batch_regression"}
+
+
+def rollout_hold(store: Store, flag: Flag, now: datetime) -> datetime | None:
+    """Until when a non-deploy flag waits because the app is mid-rollout, or None.
+
+    While a deploy review has not produced its first checkpoint, the review is the better judge: the
+    investigation is queued but only due once that checkpoint has run. Critical flags never wait.
+    """
+    sc = flag.scope
+    if flag.trigger in DEPLOY_TRIGGERS or flag.severity == "critical" or not (sc.namespace and sc.app):
+        return None
+    holds = []
+    for j in store.active_jobs_for(sc):
+        if j.checkpoint_index != 0:
+            continue
+        if j.state == "observing" and j.next_run_at is not None:
+            holds.append(j.next_run_at)
+        elif j.state == "waiting_for_rollout":
+            holds.append(now + timedelta(seconds=int(j.spec["checkpoints_s"][0])))
+    return max(holds) if holds else None
+
+
 def enqueue(store: Store, flag: Flag, flag_ref: str | None, now: datetime) -> Job | None:
     """FlagDispatcher.on_accept: one queued investigation per accepted flag (dedupe happened in the dispatcher)."""
     fp = flag.fingerprint
+    hold = rollout_hold(store, flag, now)
+    if hold is not None:
+        log.info("flag %s (%s) waits for the rollout's first checkpoint until %s", fp, flag.scope, hold)
     return store.insert_job(
         type="investigation",
         dedupe_key=f"investigation:{fp}:{now.strftime('%Y%m%dT%H%M%S')}",
@@ -64,9 +90,19 @@ def enqueue(store: Store, flag: Flag, flag_ref: str | None, now: datetime) -> Jo
         app=flag.scope.app,
         deployment=flag.scope.app,
         source=flag.source,
-        spec={"flag": flag.model_dump(mode="json"), "fingerprint": fp, "flag_ref": flag_ref},
-        next_run_at=now,
-    )
+        spec={"flag": flag.model_dump(mode="json"), "fingerprint": fp, "flag_ref": flag_ref,
+              "timeline": [{"event": "flag", "at": now.isoformat(), "trigger": flag.trigger, "source": flag.source,
+                            "severity": flag.severity, "summary": flag.summary}]
+              + ([{"event": "held_for_rollout", "until": hold.isoformat()}] if hold else [])},
+        next_run_at=hold or now,
+    )  # fmt: skip
+
+
+def attach_flag(store: Store, flag: Flag, now: datetime) -> str | None:
+    """FlagDispatcher.on_dedupe: a deduped flag joins the open (or latest) investigation's timeline."""
+    entry = {"event": "flag", "at": now.isoformat(), "trigger": flag.trigger, "source": flag.source,
+             "severity": flag.severity, "summary": flag.summary, "deduped": True}  # fmt: skip
+    return store.append_investigation_timeline(flag.scope, flag.fingerprint, entry)
 
 
 class Investigator:
@@ -235,7 +271,7 @@ def file_publisher(cfg: Config, artifacts: ArtifactStore) -> Publish:
 
     def publish(job: Job, v: ValidatedFindings | None, run: RunResult | None, charts: list[str]) -> list[str]:
         scope = Scope.model_validate(job.scope)
-        # app annotation (in the app profile) → namespace default → cluster default (plan 2.13)
+        # app annotation (in the app profile) → namespace default → cluster default
         profile = Path(cfg.artifacts.profiles_root).joinpath(*scope.path_parts(), "app.json")
         app_channel = json.loads(profile.read_text()).get("slack_channel") if profile.exists() else None
         channel = str(

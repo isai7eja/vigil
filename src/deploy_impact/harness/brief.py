@@ -1,4 +1,4 @@
-"""Investigation brief (plan 2.9): what the agent is asked, built only from the flag and stored records."""
+"""Investigation brief: what the agent is asked, built only from the flag and stored records."""
 
 from __future__ import annotations
 
@@ -8,7 +8,7 @@ from deploy_impact.detector.flags import Flag
 
 TASK = "Explain the cause, assess the impact, recommend next steps. Finish with submit_findings."
 PLAYBOOK_HINTS: dict[str, list[str]] = {
-    "memory": ["memory-growth-per-version", "oom-timeline"],
+    "memory": ["memory-growth-per-version", "oom-timeline"],  # memory_forecast and oom_burst both land here
     "cpu": ["cpu-per-request-by-endpoint", "throttling-vs-limits"],
     "availability": ["oom-timeline"],
     "storage": ["pvc-fill-forecast"],

@@ -62,7 +62,7 @@ class MetricsCfg(Strict):
     rate_window: str = "5m"  # raw series only; recorded series are fixed at 5m by the rules
     step: str = "1m"
     timeout_s: float = 30.0
-    series: Literal["recorded", "raw"] = "recorded"  # Phase 7.7: deploy_impact:* recording rules
+    series: Literal["recorded", "raw"] = "recorded"  # deploy_impact:* recording rules
 
 
 class TrafficProfile(Strict):
@@ -213,7 +213,7 @@ class PublisherCfg(BaseModel):
 
 
 class DefaultsCfg(Strict):
-    """Cluster-wide defaults; per-app annotations (plan 2.6) override some of them."""
+    """Cluster-wide defaults; per-app annotations override some of them."""
 
     exclude_namespaces: list[str] = Field(default_factory=list)
     slack_channel: str = ""
@@ -221,7 +221,7 @@ class DefaultsCfg(Strict):
 
 
 class AnomalyCfg(Strict):
-    """Seasonal baseline (D20): same time of day on each of the last `baseline_days` days, median + MAD."""
+    """Seasonal baseline: same time of day on each of the last `baseline_days` days, median + MAD."""
 
     baseline_days: int = 7
     consecutive_scans: int = 3
@@ -264,6 +264,7 @@ INVESTIGATION_TRIGGERS = {
     "scan_anomaly",
     "oom_burst",
     "storage_forecast_lt_7d",
+    "memory_forecast",
     "alert",
 }
 
@@ -280,7 +281,7 @@ class InvestigationsCfg(Strict):
     allow_adhoc_scripts: bool = True
     timeout: str = "10m"
     retry_backoff_s: int = 120  # a failed or waiting run is retried no sooner than this
-    # tool server limits (plan 2.11 / 2.16)
+    # tool server limits
     cluster_wide_metric_prefixes: list[str] = Field(
         default_factory=lambda: ["node_", "kube_node_", "machine_"]
     )
@@ -300,11 +301,11 @@ class InvestigationsCfg(Strict):
     node_inspector_urls: dict[str, str] = Field(
         default_factory=dict
     )  # node -> URL override (dev port-forwards)
-    playbooks_root: str = "playbooks"  # stand-in for the deploy-impact-playbooks repo (decision 0035)
+    playbooks_root: str = "playbooks"  # stand-in for the deploy-impact-playbooks repo
     sandbox_wall_s: int = 60
     sandbox_cpu_s: int = 60
     sandbox_memory_mib: int = 1024
-    # evidence validator (plan 2.9)
+    # evidence validator
     number_tolerance: float = 0.01
     text_number_exempt_max_int: int = 10
 
@@ -326,14 +327,14 @@ class HarnessCfg(Strict):
 
 class ArtifactsCfg(Strict):
     root: str = "artifacts"
-    profiles_root: str = "profiles"  # environment/app profiles (plan 2.8), refreshed by discovery
+    profiles_root: str = "profiles"  # environment/app profiles, refreshed by discovery
     retention_days: dict[str, int] = Field(
         default_factory=lambda: {"scans": 30, "reviews": 90, "investigations": 90, "reports": 180}
     )
 
 
 class EventsCfg(Strict):
-    """Where Kubernetes events come from (D24): auto = Kfuse if it holds them, else our collector."""
+    """Where Kubernetes events come from: auto = Kfuse if it holds them, else our collector."""
 
     source: Literal["auto", "collector", "kfuse"] = "auto"
     kfuse_url: str = ""

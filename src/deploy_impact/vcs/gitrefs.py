@@ -1,4 +1,4 @@
-"""Image → source commit (D2) and code references via a GitProvider (D3: GitHub first, local repo for dev).
+"""Image → source commit and code references via a GitProvider (GitHub first, local repo for dev).
 
 Never fails a job: if a SHA can't be resolved, the verdict is produced without code references.
 """

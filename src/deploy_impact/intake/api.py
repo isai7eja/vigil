@@ -11,7 +11,7 @@ from fastapi import FastAPI, Header, HTTPException
 from pydantic import BaseModel
 
 from deploy_impact.detector.dispatch import FlagDispatcher
-from deploy_impact.detector.flags import flag_from_alert
+from deploy_impact.detector.flags import flag_from_alert, resolution_from_alert
 from deploy_impact.scheduler.engine import Engine
 
 log = logging.getLogger(__name__)
@@ -122,8 +122,18 @@ def make_app(engine: Engine, dispatcher: FlagDispatcher | None = None) -> FastAP
         out: list[dict[str, str]] = []
         now = datetime.now(UTC)
         for raw in a.alerts:
-            flag = flag_from_alert(raw, engine.cfg.cluster)
             name = str((raw.get("labels") or {}).get("alertname", "?"))
+            resolved = resolution_from_alert(raw, engine.cfg.cluster)
+            if resolved is not None:  # send_resolved: the investigation's timeline records the end
+                scope, fp, entry = resolved
+                job_id = engine.store.append_investigation_timeline(
+                    scope, fp, entry | {"at": now.isoformat()}
+                )
+                out.append(
+                    {"alert": name, "fingerprint": fp, "outcome": "resolved", "investigation": job_id or ""}
+                )
+                continue
+            flag = flag_from_alert(raw, engine.cfg.cluster)
             if flag is None:
                 out.append({"alert": name, "outcome": "ignored"})
                 continue

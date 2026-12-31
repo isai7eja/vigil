@@ -1,10 +1,10 @@
-"""Environment and app profiles (plan 2.8). Refreshed hourly and when a new app appears.
+"""Environment and app profiles. Refreshed hourly and when a new app appears.
 
-- `{root}/{cluster}/environment.json`: metrics present (Section 4 inputs), recorded rules, scrape interval
+- `{root}/{cluster}/environment.json`: metrics present (inputs of the metric rules), recorded rules, scrape interval
   per job, Prometheus retention, event source, Kfuse URL.
 - `{root}/{cluster}/{namespace}/{app}/app.json`: containers and images, metrics the app exposes, ingress
   hosts, owners / Slack channel / repo (annotations), typical baselines (24h medians).
-- `{root}/{cluster}/{namespace}/{app}/notes.md`: created empty; the agent appends via `save_note` (Phase 8).
+- `{root}/{cluster}/{namespace}/{app}/notes.md`: created empty; the agent appends via `save_note`.
 """
 
 from __future__ import annotations
@@ -68,7 +68,7 @@ def app_profile(
         for k, _ in _vals(m, Q.disc_containers(ns, dep), now, "container", "image")
     ]
     exposed = sorted(k[0] for k, _ in _vals(m, Q.disc_app_metrics(ns, dep), now, "__name__"))
-    service = dep  # Service name == Deployment name (decision 0012)
+    service = dep  # Service name == Deployment name
     hosts = [
         {"host": k[0], "path": k[1]}
         for k, _ in _vals(m, Q.disc_ingress_hosts(ns, service), now, "host", "path")

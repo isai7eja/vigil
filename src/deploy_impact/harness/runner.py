@@ -1,4 +1,4 @@
-"""AgentRunner (plan 2.10): one interface, two runtimes, same prompt / MCP config / tools / contract.
+"""AgentRunner: one interface, two runtimes, same prompt / MCP config / tools / contract.
 
 - `ClaudeCliRunner`: local laptop / kind. `claude -p` in an empty temp directory with no built-in tools, only
   our MCP server, the developer's own login. Never enabled in a shared deployment.
@@ -70,7 +70,7 @@ def render_mcp_config(cfg: Config, template: Path, run_file: Path, config_path: 
 
 
 class ClaudeCliRunner:
-    """`claude -p` with MCP tools only (plan 2.10 command line), stream-json transcript."""
+    """`claude -p` with MCP tools only, stream-json transcript."""
 
     name = "claude_cli"
 
@@ -166,8 +166,8 @@ class ClaudeCliRunner:
 class AgentSdkRunner:
     """Production runner (Claude Agent SDK). Same MCP config, prompt, allowed tools, max turns and budget.
 
-    Not runnable until `ANTHROPIC_API_KEY` is provided through a Secret and the SDK is installed (plan 8.5:
-    exercised only against the stub tool server until then); refuses with a clear error instead of guessing.
+    Not runnable until `ANTHROPIC_API_KEY` is provided through a Secret and the SDK is installed (until
+    then it is exercised only against the stub tool server); refuses with a clear error instead of guessing.
     """
 
     name = "agent_sdk"
@@ -179,7 +179,7 @@ class AgentSdkRunner:
         reason = (
             "agent_sdk runner needs ANTHROPIC_API_KEY from a Secret (not configured)"
             if not os.environ.get("ANTHROPIC_API_KEY")
-            else "agent_sdk runner is not wired yet: production key and claude-agent-sdk pending (plan 8.5)"
+            else "agent_sdk runner is not wired yet: production key and claude-agent-sdk pending"
         )
         return RunResult("", 0, 0.0, reason, self.name, self.cfg.harness.model)
 

@@ -37,6 +37,8 @@ from deploy_impact.scope import Scope
 JSONType = JSON().with_variant(JSONB(), "postgresql")
 
 DEPLOY_ACTIVE = ("waiting_for_rollout", "observing")
+CLAIM_CANDIDATES = 20  # due investigations considered per claim when picking by severity
+SEVERITY_ORDER = {"critical": 0, "warning": 1, "info": 2}
 DEPLOY_FINAL = ("completed", "superseded", "rolled_back", "insufficient_data")
 REPORT_ACTIVE = ("scheduled", "running")
 ACTIVE_STATES = DEPLOY_ACTIVE + REPORT_ACTIVE
@@ -97,7 +99,7 @@ class Job(Base):
     cluster: Mapped[str | None] = mapped_column(String(128), nullable=True)
     namespace: Mapped[str | None] = mapped_column(String(253), nullable=True)
     deployment: Mapped[str | None] = mapped_column(String(253), nullable=True)
-    app: Mapped[str | None] = mapped_column(String(253), nullable=True)  # scope app (decision 0013)
+    app: Mapped[str | None] = mapped_column(String(253), nullable=True)  # scope app
     argo_app: Mapped[str | None] = mapped_column(String(253), nullable=True)
     old_image: Mapped[str | None] = mapped_column(String(512), nullable=True)
     new_image: Mapped[str | None] = mapped_column(String(512), nullable=True)
@@ -160,6 +162,11 @@ class KV(Base):
     updated_at: Mapped[datetime] = mapped_column(UTCDateTime(), default=utcnow, onupdate=utcnow)
 
 
+def _claim_order(j: Job) -> tuple[int, datetime]:
+    sev = ((j.spec or {}).get("flag") or {}).get("severity", "warning")
+    return SEVERITY_ORDER.get(sev, SEVERITY_ORDER["warning"]), j.created_at
+
+
 def _job_scope(q: Select[Job], scope: Scope) -> Select[Job]:
     """Every domain query on jobs is scoped: cluster always, namespace/app when the scope has them."""
     q = q.where(Job.cluster == scope.cluster)
@@ -171,7 +178,7 @@ def _job_scope(q: Select[Job], scope: Scope) -> Select[Job]:
 
 
 def _event_scope(q: Select[Event], scope: Scope) -> Select[Event]:
-    """Events are per pod; their app is the owning Deployment (decision 0013)."""
+    """Events are per pod; their app is the owning Deployment."""
     q = q.where(Event.cluster == scope.cluster)
     if scope.namespace:
         q = q.where(Event.namespace == scope.namespace)
@@ -302,11 +309,12 @@ class Store:
                 .where(or_(Job.lease_until.is_(None), Job.lease_until < now))
                 .where(or_(Job.next_run_at.is_(None), Job.next_run_at <= now))
                 .order_by(Job.created_at)
-                .limit(1)
+                .limit(CLAIM_CANDIDATES)
             )
             if self.is_pg:
                 q = q.with_for_update(skip_locked=True)
-            j = s.scalars(q).first()
+            # critical before warning, then oldest first (severity lives in the flag in spec)
+            j = min(s.scalars(q), key=_claim_order, default=None)
             if j is None:
                 return None
             if not self.is_pg:
@@ -331,6 +339,26 @@ class Store:
             s.flush()
             s.refresh(j)
             return j
+
+    def append_investigation_timeline(
+        self, scope: Scope, fingerprint: str, entry: dict[str, Any], lookback: int = 20
+    ) -> str | None:
+        """Append `entry` to the newest investigation of `fingerprint` in `scope` (spec.timeline); its id or None.
+
+        Only spec is written, so a concurrent investigator saving state or results is not overwritten.
+        """
+        with self.Session() as s, s.begin():
+            q = select(Job).where(Job.type == "investigation")
+            q = _job_scope(q, scope).order_by(Job.created_at.desc()).limit(lookback)
+            if self.is_pg:
+                q = q.with_for_update(skip_locked=False)
+            j = next((x for x in s.scalars(q) if (x.spec or {}).get("fingerprint") == fingerprint), None)
+            if j is None:
+                return None
+            spec = dict(j.spec or {})
+            spec["timeline"] = [*spec.get("timeline", []), entry]
+            j.spec = spec
+            return j.id
 
     def running_investigations(self, scope: Scope, now: datetime | None = None) -> int:
         """Investigations in `scope` (normally the cluster) held by a live lease: the concurrency budget."""

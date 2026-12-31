@@ -1,4 +1,4 @@
-"""Phase 7.9: EventSource interface, Kfuse (recorded-shape fixture) vs collector, discovery selection."""
+"""EventSource interface, Kfuse (recorded-shape fixture) vs collector, discovery selection."""
 
 from __future__ import annotations
 

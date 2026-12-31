@@ -1,4 +1,4 @@
-"""Sandbox SDK for playbooks and ad-hoc scripts (plan 2.11): read-only access, scoped to the run.
+"""Sandbox SDK for playbooks and ad-hoc scripts: read-only access, scoped to the run.
 
     from deploy_impact_sdk import prom, k8s, events, git, node, emit, inputs
 

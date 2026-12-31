@@ -1,6 +1,6 @@
 """Publishers: stdout, markdown file, Slack webhook, Jira comment, GitHub PR comment.
 
-D10: in dev only stdout + files are enabled. Slack/Jira/GitHub publishers are implemented but disabled unless
+In dev only stdout + files are enabled. Slack/Jira/GitHub publishers are implemented but disabled unless
 explicitly enabled in config with a target; they never run against real targets by default.
 """
 

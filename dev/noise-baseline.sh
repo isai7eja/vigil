@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Phase 4 noise baseline for the demo app. Leave the cluster running unchanged for ≥ 24h, then:
+# Noise baseline for the demo app. Leave the cluster running unchanged for ≥ 24h, then:
 #   dev/noise-baseline.sh 24h 1h     (span, slice)
 set -euo pipefail
 cd "$(dirname "$0")/.."

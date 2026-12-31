@@ -99,7 +99,7 @@ def cmd_report(args: argparse.Namespace) -> int:
 
 
 def cmd_noise(args: argparse.Namespace) -> int:
-    """Phase 4 noise baseline: split the last N hours into slices, compute per-slice metrics for an unchanged
+    """Noise baseline: split the last N hours into slices, compute per-slice metrics for an unchanged
     deployment, print mean / std-dev and the threshold rule max(3 × std-dev%, floor)."""
     import statistics
     from datetime import timedelta
@@ -364,7 +364,7 @@ def main(argv: list[str] | None = None) -> int:
     r.add_argument("--narrator", choices=["template", "claude_code", "api"])
     r.set_defaults(fn=cmd_report)
 
-    nz = sub.add_parser("noise", help="noise baseline for an unchanged deployment (Phase 4)")
+    nz = sub.add_parser("noise", help="noise baseline for an unchanged deployment")
     nz.add_argument("--deployment", required=True)
     nz.add_argument("--span", default="24h")
     nz.add_argument("--slice", default="1h")
@@ -393,7 +393,7 @@ def main(argv: list[str] | None = None) -> int:
     tl.add_argument("--run", required=True, help="run spec JSON written by the harness")
     tl.set_defaults(fn=cmd_tools)
 
-    vr = sub.add_parser("verify-rules", help="recorded deploy_impact:* series vs raw queries (Phase 7.7)")
+    vr = sub.add_parser("verify-rules", help="recorded deploy_impact:* series vs raw queries")
     vr.add_argument("--namespace", action="append")
     vr.add_argument("--at")
     vr.add_argument("--tolerance-pct", type=float, default=1.0)
@@ -402,7 +402,7 @@ def main(argv: list[str] | None = None) -> int:
     vr.add_argument("--record")
     vr.set_defaults(fn=cmd_verify_rules)
 
-    dc = sub.add_parser("discover", help="write environment and app profiles (Phase 7.10)")
+    dc = sub.add_parser("discover", help="write environment and app profiles")
     dc.add_argument("--out", help="profiles root (default artifacts.profiles_root)")
     dc.add_argument("--at")
     dc.add_argument("--annotations", action="store_true", help="read Deployment annotations from the cluster")

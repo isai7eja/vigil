@@ -1,4 +1,4 @@
-# Node inspector (plan 2.16 layer 2). Host paths are mounted READ-ONLY; no hostPID, no hostNetwork, not
+# Node inspector. Host paths are mounted READ-ONLY; no hostPID, no hostNetwork, not
 # privileged, no container runtime socket, no kubelet credentials, no ServiceAccount token. Everything it
 # reports comes from reading files under these mounts. tests/test_inspector.py asserts this spec.
 apiVersion: apps/v1

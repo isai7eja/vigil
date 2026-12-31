@@ -36,6 +36,7 @@ scope cluster → namespace → app. Plan: `plan.md` (Rev 3.1). Progress: `docs/
 
 ## Code quality (plan Section 5, short form)
 - Docstrings on modules/public classes/major functions; comments only for why. No dead or commented-out code.
+- No plan/phase/section/decision numbers in code, comments, tests or config; say the reason instead. They belong in docs/.
 - Type hints everywhere; `mypy --strict` clean. Pydantic at boundaries. Domain packages under `src/deploy_impact/`.
 - Abstractions only where the plan names them. Specific exceptions; never swallow errors; log with job id/scope.
 - No magic numbers in logic (config models); no hard-coded secrets/URLs.

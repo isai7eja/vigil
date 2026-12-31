@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Builds the demo service's source repo (dev/demo-src, its own git repo) and images, tags follow D2:
+# Builds the demo service's source repo (dev/demo-src, its own git repo) and images, tags follow the image-tag convention:
 #   v1.0.0-<sha>  normal
 #   v1.0.1-<sha>  same code, new tag (no-op deploy)
 #   v2.0.0-<sha>  memory leak on by default (~1 MiB / 3s, anon memory, counts in working set)

@@ -1,5 +1,5 @@
-"""Slack Block Kit message for investigations (plan 2.13). The file publisher writes exactly this JSON to
-`investigations/{job_id}/slack_message.json`; a real Slack post would send the same blocks (P8.9).
+"""Slack Block Kit message for investigations. The file publisher writes exactly this JSON to
+`investigations/{job_id}/slack_message.json`; a real Slack post would send the same blocks.
 
 Every number shown comes from validated findings (or the detector's facts); nothing is recomputed here.
 """

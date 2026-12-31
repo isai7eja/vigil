@@ -1,4 +1,4 @@
-"""Sandbox runner (plan 2.11): every playbook / ad-hoc script runs in a fresh subprocess with limits.
+"""Sandbox runner: every playbook / ad-hoc script runs in a fresh subprocess with limits.
 
 Limits: wall time (default 60s, then SIGKILL), CPU seconds and address space (RLIMIT_CPU / RLIMIT_AS), file size
 (RLIMIT_FSIZE), output size. Isolation: `python -I`, empty temp working dir, minimal environment (no shell
@@ -102,7 +102,9 @@ def run_script(code: str, inputs: dict[str, Any], env: SandboxEnv, limits: Sandb
         sdk = {
             "namespace": env.namespace,
             "prometheus_url": env.prometheus_url.rstrip("/"),
-            "kubeconfig": env.kubeconfig,
+            "kubeconfig": os.path.abspath(env.kubeconfig)
+            if env.kubeconfig
+            else None,  # child cwd is the temp dir
             "cluster_wide_prefixes": env.cluster_wide_prefixes,
             "inspector_urls": env.inspector_urls,
             "github_repo": env.github_repo,

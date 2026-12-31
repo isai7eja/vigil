@@ -147,7 +147,7 @@ class Engine:
             return "unchanged", None
 
         # Rollback / supersede of active reviews for this deployment. Either way the new image gets its own
-        # review (also after a rollback: it shows whether going back fixed things) — decision 0009.
+        # review (also after a rollback: it shows whether going back fixed things).
         rolled_back = False
         for j in self.store.active_jobs_for(Scope(cluster=cfg.cluster, namespace=namespace, app=deployment)):
             if j.new_image == new_image:
@@ -221,7 +221,7 @@ class Engine:
             self.store.save(job, release=False, **changes)
 
     def _deploy_spec(self, ns: str, dep: str, ov: AppOverrides) -> dict[str, Any]:
-        """Spec snapshot: config, then tasks.yaml overrides, then Deployment annotations (plan 2.6)."""
+        """Spec snapshot: config, then tasks.yaml overrides, then Deployment annotations."""
         cfg = self.cfg
         cps, min_req = cfg.deploy_review.for_target(ns, dep)
         if ov.checkpoints:
@@ -517,7 +517,7 @@ class Engine:
         return Scope(cluster=self.cfg.cluster, namespace=job.namespace, app=job.app or job.deployment)
 
     def _write_review(self, job: Job, d: dict[str, Any], text: str) -> list[str]:
-        """reviews/{job_id}/analysis-{checkpoint}.json + verdict-{checkpoint}.md (plan 2.8)."""
+        """reviews/{job_id}/analysis-{checkpoint}.json + verdict-{checkpoint}.md."""
         scope, cp = self._review_scope(job), d["checkpoint"]
         return [
             self.artifacts.write_json(scope, "reviews", job.id, f"analysis-{cp}.json", d),
@@ -565,7 +565,7 @@ class Engine:
                 continue
             log.info("deploy review %s flag %s → %s", job.id, flag.fingerprint, outcome)
 
-    # ================= last stable version + deploy trains (plan 2.4) =================
+    # ================= last stable version + deploy trains =================
 
     def _min_stable_runtime(self, job: Job) -> timedelta:
         return self._delay(job, parse_duration(self.cfg.deploy_review.last_stable_min_runtime))
@@ -598,7 +598,7 @@ class Engine:
         )
         a = Analyzer(self.cfg, self.metrics).analyze_deploy(target, window_s, now).to_dict()
         # Comparable only if the last stable version's pods were at least as old as the new version's are now;
-        # otherwise young-pod memory (decision 0005) makes the new version look worse (decision 0028).
+        # otherwise young-pod memory makes the new version look worse.
         rt = ls.runtime(now)
         comparable = rt is None or rt >= now - job.rollout_completed_at
         d["vs_last_stable"] = {

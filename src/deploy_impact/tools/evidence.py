@@ -1,4 +1,4 @@
-"""Evidence records (plan 2.11): every data-returning agent tool stores what it returned, once.
+"""Evidence records: every data-returning agent tool stores what it returned, once.
 
 An evidence record holds id, run id, scope, kind, parameters, the result artifact ref, the numbers found in
 the result and any links. Records live at `investigations/{job_id}/evidence/{id}.json` in the artifact
@@ -119,7 +119,7 @@ class EvidenceRecorder:
         return ev
 
     def audit(self, kind: str, entry: dict[str, Any]) -> str:
-        """Audit trail for kubectl / node / script calls, including rejected ones (plan 2.16 layer 4)."""
+        """Audit trail for kubectl / node / script calls, including rejected ones."""
         self._seq += 1
         return self.artifacts.write_json(
             self.scope,

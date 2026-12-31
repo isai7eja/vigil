@@ -1,4 +1,4 @@
-"""Kubernetes events behind one interface (plan 2.15, D24).
+"""Kubernetes events behind one interface.
 
 `KfuseEventSource` when Kfuse holds this cluster's Kubernetes events, else `CollectorEventSource` (our
 fallback collector's rows in Postgres). Both return `K8sEvent`, so checks and agent tools do not depend on
@@ -6,7 +6,7 @@ the source. `select_event_source` makes the choice at startup and hourly (discov
 
 Kfuse: no endpoint was reachable while this was built. The request/response shape below is an assumption
 kept in one place (`KfuseEventSource._request` / `_parse`) and tested with a hand-written fixture
-(decision 0016); verify it against a real Kfuse before enabling `events.source: kfuse`.
+; verify it against a real Kfuse before enabling `events.source: kfuse`.
 """
 
 from __future__ import annotations

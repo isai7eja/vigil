@@ -1,4 +1,4 @@
-"""Rolling right-sizing window (plan 2.4).
+"""Rolling right-sizing window.
 
 Right-sizing uses rolling per-Deployment data (default 7d). If a deploy review in that window found a
 significant CPU or memory change, the window starts when that version finished rolling out: older data

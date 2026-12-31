@@ -1,4 +1,4 @@
-"""Per-app overrides from Deployment annotations (plan 2.6).
+"""Per-app overrides from Deployment annotations.
 
 Parsed and validated like config. An invalid value is logged and ignored (the rest still applies), so a typo
 in one annotation never stops reviews of that app.
@@ -116,7 +116,7 @@ def parse_annotations(annotations: dict[str, str] | None, where: str = "") -> Ap
 class AppDirectory:
     """App name and annotation overrides per Deployment, from one cluster-wide list (cached `ttl_s`).
 
-    App = Deployment name (decision 0013). `lister` returns {(namespace, deployment): annotations}; the
+    App = Deployment name. `lister` returns {(namespace, deployment): annotations}; the
     default lists Deployments through the Kubernetes API.
     """
 

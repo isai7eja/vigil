@@ -1,4 +1,4 @@
-"""Phase 8.1/8.2/8.7: agent tools tested directly (no LLM): scope checks, limits, evidence, kubectl allowlist,
+"""Agent tools tested directly (no LLM): scope checks, limits, evidence, kubectl allowlist,
 redaction, and the evidence validator."""
 
 from __future__ import annotations
@@ -214,7 +214,7 @@ def test_submit_findings_checks_shape(box):
     assert box.submitted is not None
 
 
-# --- kubectl (plan 2.16 layer 3) ---
+# --- kubectl ---
 
 ALLOWED = [
     "get pods",
@@ -332,7 +332,7 @@ def test_redaction_masks_secret_like_values():
     assert "PATH=/usr/bin" in out
 
 
-# --- evidence validator (plan 2.9, Phase 8.7 acceptance) ---
+# --- evidence validator ---
 
 
 def test_validator_drops_fabricated_number_and_unbacked_claim(box):

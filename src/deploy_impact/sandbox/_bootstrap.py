@@ -8,7 +8,7 @@ or datagram sends, and connections to endpoints (ip, port) outside the allowlist
 read into the SDK's client before the guard is installed and is unreadable afterwards.
 
 It is defence in depth. The hard limits are the read-only agent identity, the container's read-only root
-filesystem and the NetworkPolicy (plan 2.11 / 2.16).
+filesystem and the NetworkPolicy.
 """
 
 from __future__ import annotations

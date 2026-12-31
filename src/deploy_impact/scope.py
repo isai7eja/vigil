@@ -1,4 +1,4 @@
-"""Scope = cluster → namespace → app. Every stored record, artifact, script and profile carries one (plan 2.8)."""
+"""Scope = cluster → namespace → app. Every stored record, artifact, script and profile carries one."""
 
 from __future__ import annotations
 

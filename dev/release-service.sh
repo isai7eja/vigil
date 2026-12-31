@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Build deploy-impact, load it into kind, render its manifests into the GitOps repo and push.
-# Argo CD (Application `deploy-impact`) then deploys it — exactly as in production (Section 2.7).
+# Argo CD (Application `deploy-impact`) then deploys it — exactly as in production.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 export PATH=$PWD/dev/bin:$PATH KUBECONFIG=$PWD/dev/kubeconfig-kind

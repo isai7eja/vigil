@@ -1,4 +1,4 @@
-"""Playbook library (plan 2.8): `global/`, `clusters/{cluster}/`, `apps/{cluster}/{ns}/{app}/`; the narrowest
+"""Playbook library: `global/`, `clusters/{cluster}/`, `apps/{cluster}/{ns}/{app}/`; the narrowest
 scope wins for the same name (app → cluster → global). Read-only for the agent; proposals go to artifacts."""
 
 from __future__ import annotations

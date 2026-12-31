@@ -11,7 +11,14 @@ alertmanager:
       routes:
         - matchers: ['alertname=~"DeployImpact.*"']
           receiver: deploy-impact
-          continue: true               # team routes still receive these alerts (plan 2.15)
+          continue: true               # team routes still receive these alerts
+          group_wait: 30s
+          group_interval: 5m
+          repeat_interval: 2h
+        # team alerts opt in to an investigation with the label agent="investigate"
+        - matchers: ['agent="investigate"', 'alertname!~"DeployImpact.*"']
+          receiver: deploy-impact
+          continue: true
           group_wait: 30s
           group_interval: 5m
           repeat_interval: 2h
@@ -20,7 +27,7 @@ alertmanager:
       - name: deploy-impact
         webhook_configs:
           - url: http://deploy-impact.deploy-impact.svc:8080/alerts
-            send_resolved: false
+            send_resolved: true          # resolutions are attached to the investigation's timeline
 kubeControllerManager: { enabled: false }
 kubeScheduler: { enabled: false }
 kubeEtcd: { enabled: false }

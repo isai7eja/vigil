@@ -1,4 +1,4 @@
-"""Replays query responses recorded from the kind cluster (Phase 4 step 7). Re-record with `deploy-impact check
+"""Replays query responses recorded from the kind cluster . Re-record with `deploy-impact check
 --record`; a failing lookup means the PromQL changed and the fixture must be re-recorded."""
 
 from datetime import datetime
@@ -56,7 +56,7 @@ def test_recorded(name, old, new, started, completed, window, verdict):
 
 
 def test_recorded_rules_match_raw_queries_on_kind_fixture(capsys):
-    """Phase 7.7: every deploy_impact:* series equals the raw Section 4 query within 1% (recorded on kind)."""
+    """Every deploy_impact:* series equals the raw metric-rule query within 1% (recorded on kind)."""
     import json
 
     from deploy_impact.cli import main

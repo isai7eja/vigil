@@ -55,8 +55,8 @@ spec:
           volumeMounts: *mounts
       volumes:
         - { name: config, configMap: { name: deploy-impact-config } }
-        # One RWO local-path PVC shared by both replicas: kind has one worker node, so both pods land there
-        # (decision 0014). Production uses an object store behind the same ArtifactStore interface.
+        # One RWO local-path PVC shared by both replicas: kind has one worker node, so both pods land there.
+        # Production uses an object store behind the same ArtifactStore interface.
         - { name: artifacts, persistentVolumeClaim: { claimName: deploy-impact-artifacts } }
 ---
 apiVersion: apps/v1

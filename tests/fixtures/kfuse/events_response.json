@@ -1,5 +1,5 @@
 {
-  "_note": "Hand-written in the ASSUMED Kfuse events response shape (decision 0016); replace with a real recording when an endpoint is reachable.",
+  "_note": "Hand-written in the ASSUMED Kfuse events response shape; replace with a real recording when an endpoint is reachable.",
   "events": [
     {"involvedObject": {"kind": "Pod", "namespace": "demo", "name": "podinfo-7d9c-abcde"}, "reason": "OOMKilling",
      "type": "Warning", "message": "Memory cgroup out of memory: Killed process 42 (podinfo)", "count": 2,

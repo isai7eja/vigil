@@ -27,7 +27,7 @@ Kind = Literal["scans", "reviews", "investigations", "reports"]
 
 
 class RetentionDays(BaseModel):
-    """Retention per artifact kind; defaults from plan 2.8."""
+    """Retention per artifact kind; defaults per kind below."""
 
     scans: int = 30
     reviews: int = 90

@@ -1,4 +1,4 @@
-"""MCP tool server `deploy_impact` (plan 2.11): exposes one run's ToolBox over stdio.
+"""MCP tool server `deploy_impact`: exposes one run's ToolBox over stdio.
 
 The harness starts it once per investigation run (`deploy-impact tools serve --run RUN.json`); the run file
 pins the job, run id and scope, so a server can never serve another run's scope.

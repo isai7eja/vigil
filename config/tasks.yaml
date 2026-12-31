@@ -30,7 +30,7 @@ traffic:
   assign:
     demo/podinfo: podinfo
 
-thresholds:                    # Phase 4: max(3 × observed std-dev, floor). Floors below.
+thresholds:                    # max(3 × observed std-dev, floor). Floors below.
   cpu_per_request_pct: 10
   memory_per_pod_pct: 10
   latency_p95_pct: 15
@@ -44,7 +44,7 @@ deploy_review:
   min_requests: 2000
   last_stable_min_runtime: 1h
   batch_after_superseded: 2
-  warmup: 2m                   # ignore the first 2m after rollout completion (Phase 4 finding)
+  warmup: 2m                   # ignore the first 2m after rollout completion (young pods skew results)
   compare: [old_vs_new_image, same_window_last_week]
   checks: [cpu_per_request, memory_per_request, latency_p95, error_rate, throttling, restarts_oom]
   final_checkpoint_extras: [right_sizing]
@@ -83,7 +83,7 @@ right_sizing:
   low_confidence_below: 24h
   high_confidence_from: 3d
 
-cost:                          # D6 placeholders — replace with real rates
+cost:                          # placeholders — replace with real rates
   usd_per_vcpu_hour: 0.04
   usd_per_gb_hour: 0.005
   placeholder: true
@@ -104,7 +104,7 @@ publishers:
 
 investigations:
   enabled: true
-  triggers: [deploy_regression, batch_regression, scan_anomaly, oom_burst, storage_forecast_lt_7d, alert]
+  triggers: [deploy_regression, batch_regression, scan_anomaly, oom_burst, storage_forecast_lt_7d, memory_forecast, alert]
   cooldown_per_fingerprint: 2h
   max_concurrent: 2
   max_per_hour: 6

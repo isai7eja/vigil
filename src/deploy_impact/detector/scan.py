@@ -1,4 +1,4 @@
-"""Continuous scan (plan 2.4, D20): is each app healthy and efficient compared with its own seasonal baseline?
+"""Continuous scan: is each app healthy and efficient compared with its own seasonal baseline?
 
 Every scan reads the `deploy_impact:*` recording-rule series for all Deployments in scope at once, compares the
 current value of each metric with the same time of day on each of the last N days (median + MAD), and keeps a
@@ -334,7 +334,7 @@ def _r(v: float | None) -> float | None:
 def write_scan_summaries(
     artifacts: ArtifactStore, result: ScanResult, cluster: str, now: datetime
 ) -> list[str]:
-    """Append each app's compact scan entry to `{ns}/{app}/scans/{date}/{HH}.json` (plan 2.8).
+    """Append each app's compact scan entry to `{ns}/{app}/scans/{date}/{HH}.json`.
 
     Only the replica that claimed the scan slot writes, so read-modify-write per hour file is race-free.
     """
