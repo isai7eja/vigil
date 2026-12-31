@@ -181,3 +181,29 @@ def test_report_retries_then_fails(cfg, store, cluster):
 def test_excluded_namespace(cfg, store, cluster):
     e = make(cfg, store, cluster)
     assert e.deploy_event("deploy-impact", "api", "x:1", source="ci")[0] == "excluded"
+
+
+def test_review_outputs_go_to_artifact_store_and_regression_flags_dispatch(cfg, store, cluster):
+    from deploy_impact.detector.dispatch import FlagDispatcher
+
+    cfg.dev.time_scale = 1.0
+    rollout(cluster, OLD, None, T(-60), T(-59))
+    e = make(cfg, store, cluster, new_vals=vals(mem_mib=60))
+    submitted = []
+    e.flags = FlagDispatcher(lambda: cfg, store, e.artifacts, on_accept=lambda f, ref: submitted.append(f))
+    e.deploy_event("demo", "podinfo", source="poller", now=T(-10))
+    rollout(cluster, NEW, OLD, T(0), T(1))
+    e.deploy_event("demo", "podinfo", source="argo_webhook", now=T(0))
+    for now in (T(1.5), T(16), T(61)):
+        j = e.run_one("w1", now=now)
+    assert j.verdict == "regression"
+    refs = j.results[-1]["artifacts"]
+    assert refs == [
+        f"{cfg.cluster}/demo/podinfo/reviews/{j.id}/analysis-1h.json",
+        f"{cfg.cluster}/demo/podinfo/reviews/{j.id}/verdict-1h.md",
+    ]
+    assert e.artifacts.read_bytes(refs[1]).decode() == j.results[-1]["text"]
+    # one flag per family; the second published checkpoint dedupes into the first
+    assert [(f.trigger, f.family, f.parent_job_id) for f in submitted] == [
+        ("deploy_regression", "memory", j.id)
+    ]

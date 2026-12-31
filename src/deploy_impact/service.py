@@ -11,12 +11,11 @@ import time
 from datetime import UTC, datetime, timedelta
 from types import FrameType
 
-from deploy_impact.artifacts.store import FilesystemArtifactStore, RetentionDays, today_key
-from deploy_impact.config import ConfigHolder, parse_duration
+from deploy_impact.artifacts.store import FilesystemArtifactStore, RetentionDays
+from deploy_impact.config import Config, ConfigHolder, parse_duration
 from deploy_impact.detector.dispatch import FlagDispatcher
 from deploy_impact.metrics.source import PrometheusSource
 from deploy_impact.scheduler.engine import Engine, K8sClusterView
-from deploy_impact.scope import Scope
 from deploy_impact.store.db import Store
 
 log = logging.getLogger(__name__)
@@ -40,7 +39,15 @@ def build(config_path: str) -> tuple[ConfigHolder, Engine]:
     store = Store(os.environ.get("DATABASE_URL", "sqlite:///dev/.state/deploy-impact.db"))
     prom = PrometheusSource(os.environ.get("PROMETHEUS_URL") or cfg.metrics.url, cfg.metrics.timeout_s)
     load_kube()
-    return holder, Engine(holder, store, prom, K8sClusterView())
+    engine = Engine(
+        holder, store, prom, K8sClusterView(), artifacts=FilesystemArtifactStore(_artifacts_root(cfg))
+    )
+    engine.flags = FlagDispatcher(lambda: engine.cfg, store, engine.artifacts)
+    return holder, engine
+
+
+def _artifacts_root(cfg: Config) -> str:
+    return os.environ.get("ARTIFACTS_ROOT") or cfg.artifacts.root
 
 
 class DeploymentAsApp:
@@ -50,17 +57,16 @@ class DeploymentAsApp:
         return deployment
 
 
-def make_artifacts(engine: Engine) -> FilesystemArtifactStore:
-    return FilesystemArtifactStore(os.environ.get("ARTIFACTS_ROOT") or engine.cfg.artifacts.root)
-
-
 def make_dispatcher(engine: Engine) -> FlagDispatcher:
-    return FlagDispatcher(lambda: engine.cfg, engine.store, make_artifacts(engine))
+    """The engine's dispatcher (set in `build`), or a new one on the engine's artifact store."""
+    if isinstance(engine.flags, FlagDispatcher):
+        return engine.flags
+    return FlagDispatcher(lambda: engine.cfg, engine.store, engine.artifacts)
 
 
-def scan_once(engine: Engine, dispatcher: FlagDispatcher, now: datetime) -> str | None:
-    """Run one scan unless another replica already claimed this interval's slot. Returns the summary ref."""
-    from deploy_impact.detector.scan import Scanner
+def scan_once(engine: Engine, dispatcher: FlagDispatcher, now: datetime) -> list[str] | None:
+    """Run one scan unless another replica already claimed this interval's slot. Returns summary refs."""
+    from deploy_impact.detector.scan import Scanner, write_scan_summaries
 
     cfg = engine.cfg
     interval_s = parse_duration(cfg.scan.interval)
@@ -71,22 +77,16 @@ def scan_once(engine: Engine, dispatcher: FlagDispatcher, now: datetime) -> str 
     for f in result.flags:
         outcome = dispatcher.submit(f, now)
         log.warning("scan flag %s %s → %s", f.fingerprint, f.summary, outcome)
-    ref = dispatcher.artifacts.write_json(  # type: ignore[union-attr]
-        Scope(cluster=cfg.cluster),
-        "scans",
-        today_key(now),
-        f"scan-{now.strftime('%H%M%S')}.json",
-        result.summary(),
-    )
+    refs = write_scan_summaries(engine.artifacts, result, cfg.cluster, now)
     anomalous = sum(1 for a in result.apps for m in a.metrics if m.anomalous)
     log.info(
-        "scan: %s apps, %s anomalous metrics, %s flags → %s",
+        "scan: %s apps, %s anomalous metrics, %s flags, %s summaries written",
         len(result.apps),
         anomalous,
         len(result.flags),
-        ref,
+        len(refs),
     )
-    return ref
+    return refs
 
 
 def scan_loop(engine: Engine) -> None:
@@ -99,9 +99,7 @@ def scan_loop(engine: Engine) -> None:
             if engine.cfg.scan.enabled:
                 scan_once(engine, dispatcher, now)
             if now - last_cleanup > ARTIFACT_CLEANUP_EVERY:
-                removed = make_artifacts(engine).cleanup(
-                    RetentionDays(**engine.cfg.artifacts.retention_days), now
-                )
+                removed = engine.artifacts.cleanup(RetentionDays(**engine.cfg.artifacts.retention_days), now)
                 slots = engine.store.kv_delete_prefix_older("scan-slot:", now - SCAN_SLOT_KEEP)
                 log.info("housekeeping: %s expired artifacts, %s old scan slots removed", removed, slots)
                 last_cleanup = now

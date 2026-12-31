@@ -7,6 +7,7 @@ per-(app, metric) streak. A flag is emitted once, when a streak reaches `consecu
 
 from __future__ import annotations
 
+import json
 import logging
 import statistics
 from collections.abc import Callable
@@ -14,6 +15,7 @@ from dataclasses import asdict, dataclass, field
 from datetime import datetime, timedelta
 from typing import Literal, Protocol
 
+from deploy_impact.artifacts.store import ArtifactStore, today_key
 from deploy_impact.config import Config, parse_duration
 from deploy_impact.detector.flags import Flag, family_of
 from deploy_impact.metrics import queries as Q
@@ -299,3 +301,29 @@ class Scanner:
 
 def _r(v: float | None) -> float | None:
     return None if v is None else round(v, 4)
+
+
+def write_scan_summaries(
+    artifacts: ArtifactStore, result: ScanResult, cluster: str, now: datetime
+) -> list[str]:
+    """Append each app's compact scan entry to `{ns}/{app}/scans/{date}/{HH}.json` (plan 2.8).
+
+    Only the replica that claimed the scan slot writes, so read-modify-write per hour file is race-free.
+    """
+    refs = []
+    flagged = {(f.scope.namespace, f.facts.get("deployment")): f.fingerprint for f in result.flags}
+    for app in result.apps:
+        scope = Scope(cluster=cluster, namespace=app.namespace, app=app.app)
+        key, name = today_key(now), f"{now:%H}.json"
+        existing = [r for r in artifacts.list(scope, "scans", key) if r.endswith("/" + name)]
+        entries: list[object] = json.loads(artifacts.read_bytes(existing[0])) if existing else []
+        entries.append(
+            {
+                "scanned_at": result.scanned_at,
+                "deployment": app.deployment,
+                "metrics": [asdict(m) for m in app.metrics],
+                "flag": flagged.get((app.namespace, app.deployment)),
+            }
+        )
+        refs.append(artifacts.write_json(scope, "scans", key, name, entries))
+    return refs

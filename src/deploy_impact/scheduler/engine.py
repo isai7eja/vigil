@@ -13,8 +13,10 @@ from typing import Any, Protocol
 
 from croniter import croniter
 
+from deploy_impact.artifacts.store import ArtifactStore, FilesystemArtifactStore, today_key
 from deploy_impact.checks.periodic import PeriodicReporter
 from deploy_impact.config import Config, ConfigHolder, fmt_duration, parse_duration
+from deploy_impact.detector.flags import METRIC_FAMILY, Family, Flag
 from deploy_impact.detector.review import Analyzer, DeployTarget
 from deploy_impact.metrics.source import MetricsSource
 from deploy_impact.publish.narrator import make_narrator
@@ -62,12 +64,31 @@ def deploy_key(cluster: str, ns: str, dep: str, image: str) -> str:
     return f"deploy:{cluster}/{ns}/{dep}@{image}"
 
 
+class FlagSink(Protocol):
+    def submit(self, flag: Flag, now: datetime) -> str: ...
+
+
 class Engine:
+    """Intake decisions (dedupe/supersede/rollback), report materialization, and the job runner.
+
+    Args:
+        artifacts: where review/report outputs go; default: filesystem store at `artifacts.root`.
+        flags: where regression flags go (the FlagDispatcher); None → no investigations are triggered.
+    """
+
     def __init__(
-        self, cfg: ConfigHolder | Config, store: Store, metrics: MetricsSource, cluster: ClusterView
+        self,
+        cfg: ConfigHolder | Config,
+        store: Store,
+        metrics: MetricsSource,
+        cluster: ClusterView,
+        artifacts: ArtifactStore | None = None,
+        flags: FlagSink | None = None,
     ):
         self._cfg = cfg
         self.store, self.metrics, self.cluster = store, metrics, cluster
+        self.artifacts: ArtifactStore = artifacts or FilesystemArtifactStore(self.cfg.artifacts.root)
+        self.flags = flags
 
     @property
     def cfg(self) -> Config:
@@ -395,6 +416,7 @@ class Engine:
             "text": text,
             "published": {},
         }
+        result["artifacts"] = self._write_review(job, d, text)
         results = [r for r in (job.results or []) if r.get("checkpoint") != d["checkpoint"]] + [result]
         job = self.store.save(job, release=False, results=results)  # store before publishing (at-least-once)
         if d["verdict"] == "insufficient_data" and not final:
@@ -405,6 +427,7 @@ class Engine:
                 make_publishers(cfg, job.spec.get("publish", ["stdout"])), title, text, d
             )
             results[-1] = result
+            self._flag_regression(job, d, now)
         if final:
             state = "insufficient_data" if d["verdict"] == "insufficient_data" else "completed"
             return self.store.save(
@@ -435,6 +458,11 @@ class Engine:
         )
         rep["job_id"] = job.id
         text = make_narrator(cfg.narrator, cfg.narrator_model).narrate(rep, spec.get("focus"))
+        scope, day = Scope(cluster=cfg.cluster), today_key(now)
+        refs = [
+            self.artifacts.write_json(scope, "reports", day, f"{spec['name']}-{now:%H%M%S}.json", rep),
+            self.artifacts.write_text(scope, "reports", day, f"{spec['name']}-{now:%H%M%S}.md", text),
+        ]
         published = publish_all(
             make_publishers(cfg, spec.get("publish", ["file"])), f"report {spec['name']}", text, rep
         )
@@ -442,8 +470,54 @@ class Engine:
             job,
             state="completed",
             results=[
-                {"generated_at": now.isoformat(), "analysis": rep, "text": text, "published": published}
+                {
+                    "generated_at": now.isoformat(),
+                    "analysis": rep,
+                    "text": text,
+                    "published": published,
+                    "artifacts": refs,
+                }
             ],
             finished_at=now,
             next_run_at=None,
         )
+
+    # ================= outputs =================
+
+    def _review_scope(self, job: Job) -> Scope:
+        return Scope(cluster=self.cfg.cluster, namespace=job.namespace, app=job.app or job.deployment)
+
+    def _write_review(self, job: Job, d: dict[str, Any], text: str) -> list[str]:
+        """reviews/{job_id}/analysis-{checkpoint}.json + verdict-{checkpoint}.md (plan 2.8)."""
+        scope, cp = self._review_scope(job), d["checkpoint"]
+        return [
+            self.artifacts.write_json(scope, "reviews", job.id, f"analysis-{cp}.json", d),
+            self.artifacts.write_text(scope, "reviews", job.id, f"verdict-{cp}.md", text),
+        ]
+
+    def _flag_regression(self, job: Job, d: dict[str, Any], now: datetime) -> None:
+        """A published regression becomes one flag per problem family (dispatcher dedupes with alerts/scans)."""
+        if self.flags is None or d["verdict"] != "regression":
+            return
+        families: dict[Family, dict[str, Any]] = {}
+        for c in d["checks"]:
+            fam = METRIC_FAMILY.get(c["name"])
+            if c["status"] == "regression" and fam and fam not in families:
+                families[fam] = c
+        for fam, c in families.items():
+            flag = Flag(
+                trigger="deploy_regression",
+                family=fam,
+                scope=self._review_scope(job),
+                metric=c["name"],
+                observed_at=now,
+                summary=f"{job.namespace}/{job.deployment} {job.new_image}: {c['name']} regression at {d['checkpoint']}",
+                facts={
+                    "check": c,
+                    "old_image": job.old_image,
+                    "new_image": job.new_image,
+                    "checkpoint": d["checkpoint"],
+                },
+                parent_job_id=job.id,
+            )
+            log.info("deploy review %s flag %s → %s", job.id, flag.fingerprint, self.flags.submit(flag, now))

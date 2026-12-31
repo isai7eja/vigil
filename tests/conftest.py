@@ -23,6 +23,7 @@ def cfg(tmp_path):
     c.publishers["file"].model_extra["dir"] = str(tmp_path / "reports")
     c.deploy_review.publish = ["file"]
     c.git.provider = "none"
+    c.artifacts.root = str(tmp_path / "artifacts")
     c.deploy_review.overrides.pop("demo/podinfo", None)  # unit tests use the production min_requests
     return c
 

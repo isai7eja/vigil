@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 from datetime import timedelta
 
 from fastapi.testclient import TestClient
@@ -190,7 +191,9 @@ def test_scan_once_claims_slot_once_per_interval(cfg, store, cluster, tmp_path, 
     monkeypatch.setenv("ARTIFACTS_ROOT", str(tmp_path / "a"))
     eng = Engine(cfg, store, SeasonalMetrics(), cluster)
     disp = FlagDispatcher(lambda: cfg, store, FilesystemArtifactStore(tmp_path / "a"))
-    ref = scan_once(eng, disp, T(600))
-    assert ref is not None and ref.endswith(".json")
+    refs = scan_once(eng, disp, T(600))
+    assert refs == ["kind-deploy-impact/demo/podinfo/scans/2026-12-31/22.json"]
     assert scan_once(eng, disp, T(601)) is None  # second replica, same slot
-    assert scan_once(eng, disp, T(606)) is not None
+    assert scan_once(eng, disp, T(606)) == refs
+    entries = json.loads(eng.artifacts.read_bytes(refs[0]))
+    assert len(entries) == 2 and entries[0]["deployment"] == "podinfo"
