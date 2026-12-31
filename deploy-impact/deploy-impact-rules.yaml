@@ -54,6 +54,18 @@ spec:
             )
             * on (namespace, pod) group_left (deployment) deploy_impact:pod_deployment:info
             * on (namespace, pod, container) group_left (image) deploy_impact:pod_container_image:info
+        # Throttling numerator and denominator per container, so a pod set's ratio is a ratio of sums
+        # (the per-container ratio above is for alerts and scans).
+        - record: deploy_impact:container_cpu_cfs_throttled_periods:rate5m
+          expr: |
+            sum by (namespace, pod, container) (rate(container_cpu_cfs_throttled_periods_total{container!="", container!="POD"}[5m]))
+            * on (namespace, pod) group_left (deployment) deploy_impact:pod_deployment:info
+            * on (namespace, pod, container) group_left (image) deploy_impact:pod_container_image:info
+        - record: deploy_impact:container_cpu_cfs_periods:rate5m
+          expr: |
+            sum by (namespace, pod, container) (rate(container_cpu_cfs_periods_total{container!="", container!="POD"}[5m]))
+            * on (namespace, pod) group_left (deployment) deploy_impact:pod_deployment:info
+            * on (namespace, pod, container) group_left (image) deploy_impact:pod_container_image:info
 
         # Per Deployment and image.
         - record: deploy_impact:deployment_cpu:sum
