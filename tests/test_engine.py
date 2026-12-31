@@ -49,10 +49,10 @@ def test_full_lifecycle_with_checkpoints(cfg, store, cluster):
     assert j.state == "observing" and j.rollout_completed_at == T(1)
     assert j.next_run_at == T(16)  # 15m checkpoint
     assert e.run_one("w1", now=T(10)) is None  # not due yet
-    for now in (T(16), T(61), T(60 * 24 + 1), T(60 * 24 * 7 + 1)):
+    for now in (T(16), T(61)):
         j = e.run_one("w1", now=now)
     assert j.state == "completed" and j.verdict == "regression"
-    assert [r["checkpoint"] for r in j.results] == ["15m", "1h", "1d", "1w"]
+    assert [r["checkpoint"] for r in j.results] == ["15m", "1h"]
     assert j.results[-1]["analysis"]["right_sizing"]
     assert j.results[1]["published"] != {}  # 1h regression published to file
 
@@ -153,19 +153,19 @@ def test_cron_materialization_is_restart_safe(cfg, store, cluster):
     t0 = datetime(2026, 12, 31, 8, 0, tzinfo=UTC)
     assert e.materialize_reports(now=t0) == []
     created = e.materialize_reports(now=t0 + timedelta(hours=1, seconds=5))
-    assert [j.report_name for j in created] == ["daily-namespace-health"]
+    assert [j.report_name for j in created] == ["daily-health"]
     assert (
         e.materialize_reports(now=t0 + timedelta(hours=1, seconds=35)) == []
     )  # restart / next tick: no duplicate
     # downtime over several fire times → only the most recent missed run
     created = e.materialize_reports(now=t0 + timedelta(days=5))
     names = sorted(j.report_name for j in created)
-    assert names == ["daily-namespace-health", "weekly-right-sizing"]
+    assert names == ["daily-health", "weekly-right-sizing"]
 
 
 def test_report_retries_then_fails(cfg, store, cluster):
     e = make(cfg, store, cluster)
-    j = e.enqueue_report_now("daily-namespace-health", now=T(0))
+    j = e.enqueue_report_now("daily-health", now=T(0))
 
     def boom(*a, **k):
         raise RuntimeError("prometheus down")

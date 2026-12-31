@@ -9,7 +9,7 @@ from tests.conftest import ROOT
 
 
 def test_config_loads_and_overrides(cfg):
-    assert cfg.deploy_review.for_target("payments", "checkout") == ([900, 3600, 21600, 86400, 604800], 5000)
+    assert cfg.deploy_review.for_target("payments", "checkout") == ([900, 3600, 21600], 5000)
     assert cfg.deploy_review.for_target("demo", "podinfo")[1] == 2000
     assert cfg.traffic.profile_for("demo", "podinfo").per_pod is True
     assert cfg.traffic.profile_for("x", "y").per_pod is False
@@ -18,7 +18,7 @@ def test_config_loads_and_overrides(cfg):
 @pytest.mark.parametrize(
     "patch,msg",
     [
-        ("checkpoints: [15m, 1h, 24h, 7d]", "checkpoints: [1h, 15m]"),
+        ("checkpoints: [15m, 1h] ", "checkpoints: [1h, 15m] "),
         ('schedule: "0 9 * * 1-5"', 'schedule: "not a cron"'),
         ("checks: [right_sizing, cost_waste]", "checks: [right_sizing, nope]"),
     ],

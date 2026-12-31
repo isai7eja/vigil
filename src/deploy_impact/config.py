@@ -113,6 +113,8 @@ class DeployReviewCfg(Strict):
     final_checkpoint_extras: list[str] = Field(default_factory=list)
     publish: list[str]
     overrides: dict[str, DeployOverride] = Field(default_factory=dict)
+    last_stable_min_runtime: str = "1h"  # a version that ran this long without a regression is "stable"
+    batch_after_superseded: int = 2  # this many early-superseded versions in a row form a deploy train
 
     @field_validator("checkpoints")
     @classmethod
@@ -206,6 +208,79 @@ class PublisherCfg(BaseModel):
     enabled: bool = True
 
 
+class DefaultsCfg(Strict):
+    """Cluster-wide defaults; per-app annotations (plan 2.6) override some of them."""
+
+    exclude_namespaces: list[str] = Field(default_factory=list)
+    slack_channel: str = ""
+    namespace_slack_channels: dict[str, str] = Field(default_factory=dict)
+
+
+class AnomalyCfg(Strict):
+    """Seasonal baseline (D20): same time of day on each of the last `baseline_days` days, median + MAD."""
+
+    baseline_days: int = 7
+    consecutive_scans: int = 3
+    min_baseline_samples: int = 3
+    z_threshold: float = 4.0  # robust z-score, (value - median) / (1.4826 · MAD)
+
+
+SCAN_CHECKS = {"cpu_per_request", "memory_per_request", "latency_p95", "error_rate", "throttling", "restarts_oom", "storage_fill_forecast"}
+
+
+class ScanCfg(Strict):
+    enabled: bool = True
+    interval: str = "5m"
+    checks: list[str] = Field(default_factory=lambda: sorted(SCAN_CHECKS))
+    anomaly: AnomalyCfg = Field(default_factory=AnomalyCfg)
+
+    @field_validator("checks")
+    @classmethod
+    def _checks(cls, v: list[str]) -> list[str]:
+        unknown = set(v) - SCAN_CHECKS
+        if unknown:
+            raise ValueError(f"unknown scan checks {sorted(unknown)}; known: {sorted(SCAN_CHECKS)}")
+        return v
+
+
+INVESTIGATION_TRIGGERS = {"deploy_regression", "batch_regression", "scan_anomaly", "oom_burst", "storage_forecast_lt_7d", "alert"}
+
+
+class InvestigationsCfg(Strict):
+    enabled: bool = True
+    triggers: list[str] = Field(default_factory=lambda: sorted(INVESTIGATION_TRIGGERS))
+    cooldown_per_fingerprint: str = "2h"
+    max_concurrent: int = 2
+    max_per_hour: int = 6
+    max_turns: int = 25
+    max_budget_usd_per_run: float = 1.00
+    daily_budget_usd: float = 20.00
+    allow_adhoc_scripts: bool = True
+    timeout: str = "10m"
+
+    @field_validator("triggers")
+    @classmethod
+    def _triggers(cls, v: list[str]) -> list[str]:
+        unknown = set(v) - INVESTIGATION_TRIGGERS
+        if unknown:
+            raise ValueError(f"unknown investigation triggers {sorted(unknown)}")
+        return v
+
+
+class HarnessCfg(Strict):
+    runner: Literal["claude_cli", "agent_sdk"] = "claude_cli"
+    model: str = "haiku"
+    mcp_config: str = "config/agent-mcp.json"
+    system_prompt: str = "config/prompts/investigator.md"
+
+
+class ArtifactsCfg(Strict):
+    root: str = "artifacts"
+    retention_days: dict[str, int] = Field(
+        default_factory=lambda: {"scans": 30, "reviews": 90, "investigations": 90, "reports": 180}
+    )
+
+
 class DevCfg(Strict):
     time_scale: float = 1.0
 
@@ -214,12 +289,16 @@ class Config(Strict):
     cluster: str
     narrator: Literal["template", "claude_code", "api"] = "template"
     narrator_model: str = "haiku"
-    exclude_namespaces: list[str] = Field(default_factory=list)
+    defaults: DefaultsCfg = Field(default_factory=DefaultsCfg)
     metrics: MetricsCfg
     traffic: TrafficCfg
     thresholds: Thresholds = Field(default_factory=Thresholds)
     deploy_review: DeployReviewCfg
-    periodic_reports: list[PeriodicReportCfg] = Field(default_factory=list)
+    reports: list[PeriodicReportCfg] = Field(default_factory=list)
+    scan: ScanCfg = Field(default_factory=ScanCfg)
+    investigations: InvestigationsCfg = Field(default_factory=InvestigationsCfg)
+    harness: HarnessCfg = Field(default_factory=HarnessCfg)
+    artifacts: ArtifactsCfg = Field(default_factory=ArtifactsCfg)
     right_sizing: RightSizingCfg = Field(default_factory=RightSizingCfg)
     cost: CostCfg = Field(default_factory=CostCfg)
     image_sha_regex: str = r"^v?[0-9]+\.[0-9]+\.[0-9]+-(?P<sha>[0-9a-f]{7,40})$"
@@ -237,13 +316,17 @@ class Config(Strict):
 
     @model_validator(mode="after")
     def _unique_reports(self) -> Config:
-        names = [r.name for r in self.periodic_reports]
+        names = [r.name for r in self.reports]
         if len(names) != len(set(names)):
-            raise ValueError("periodic_reports names must be unique")
+            raise ValueError("reports names must be unique")
         return self
 
+    @property
+    def exclude_namespaces(self) -> list[str]:
+        return self.defaults.exclude_namespaces
+
     def report(self, name: str) -> PeriodicReportCfg:
-        for r in self.periodic_reports:
+        for r in self.reports:
             if r.name == name:
                 return r
         raise KeyError(name)

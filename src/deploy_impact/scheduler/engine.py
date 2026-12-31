@@ -205,7 +205,7 @@ class Engine:
         the dedupe key includes the fire time, and after downtime only the most recent missed fire runs."""
         cfg, now = self.cfg, now or utcnow()
         created = []
-        for r in cfg.periodic_reports:
+        for r in cfg.reports:
             st_key = f"schedule:{cfg.cluster}/{r.name}"
             st = self.store.kv_get(st_key)
             if not st or st.get("schedule") != r.schedule:

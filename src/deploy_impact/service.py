@@ -45,7 +45,7 @@ def check_retention(holder: ConfigHolder, prom: PrometheusSource) -> None:
     cfg = holder.get()
     longest = max(
         [parse_duration(c) for c in cfg.deploy_review.checkpoints]
-        + [parse_duration(r.window) * 2 for r in cfg.periodic_reports]
+        + [parse_duration(r.window) * 2 for r in cfg.reports]
     )
     if ret is None:
         log.warning("could not read Prometheus retention; assuming 15d")
