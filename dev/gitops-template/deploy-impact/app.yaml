@@ -1,3 +1,11 @@
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata: { name: deploy-impact-artifacts, namespace: deploy-impact }
+spec:
+  accessModes: [ReadWriteOnce]
+  storageClassName: standard
+  resources: { requests: { storage: 2Gi } }
+---
 apiVersion: apps/v1
 kind: Deployment
 metadata: { name: deploy-impact, namespace: deploy-impact, labels: { app: deploy-impact } }
@@ -28,7 +36,7 @@ spec:
           readinessProbe: { httpGet: { path: /readyz, port: http }, periodSeconds: 10 }
           livenessProbe: { httpGet: { path: /healthz, port: http }, periodSeconds: 20, failureThreshold: 6 }
           resources: &res { requests: { cpu: 20m, memory: 96Mi }, limits: { memory: 256Mi } }
-          volumeMounts: &mounts [{ name: config, mountPath: /config }, { name: reports, mountPath: /reports }]
+          volumeMounts: &mounts [{ name: config, mountPath: /config }, { name: artifacts, mountPath: /artifacts }]
         - name: scheduler
           image: deploy-impact:IMAGE_TAG
           imagePullPolicy: Never
@@ -47,7 +55,9 @@ spec:
           volumeMounts: *mounts
       volumes:
         - { name: config, configMap: { name: deploy-impact-config } }
-        - { name: reports, emptyDir: {} }   # reports are also stored in Postgres (GET /jobs/{id})
+        # One RWO local-path PVC shared by both replicas: kind has one worker node, so both pods land there
+        # (decision 0014). Production uses an object store behind the same ArtifactStore interface.
+        - { name: artifacts, persistentVolumeClaim: { claimName: deploy-impact-artifacts } }
 ---
 apiVersion: apps/v1
 kind: Deployment
