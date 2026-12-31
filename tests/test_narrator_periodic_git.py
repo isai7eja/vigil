@@ -113,6 +113,21 @@ class FakeReportStore:
             {"namespace": "demo", "deployment": "busy", "pod": "busy-1", "reason": "OOMKilled", "count": 1}
         ]
 
+    def deploy_jobs(self, scope, limit=50):
+        from types import SimpleNamespace
+
+        if scope.app != "busy":
+            return []
+        mem = {"name": "memory_per_request", "status": "regression"}
+        return [
+            SimpleNamespace(
+                rollout_completed_at=datetime(2026, 12, 31, 11, 0, tzinfo=UTC),
+                state="completed",
+                new_image="demo/busy:v2",
+                results=[{"analysis": {"checks": [mem]}}],
+            )
+        ]
+
     def current_version_since(self, scope):
         return datetime(2026, 12, 31, 11, 0, tzinfo=UTC) if scope.app == "busy" else None
 
@@ -137,8 +152,10 @@ def test_periodic_report_sections(cfg):
     assert rst["demo/busy"]["restarts"] == 3 and rst["demo/busy"]["oom_kills"] == 1
     assert sec["deploy_verdicts_summary"]["rows"][0]["verdict"] == "regression"
     assert sec["top_waste"]["rows"][0]["deployment"] == "demo/podinfo"
-    assert sec["right_sizing"]["too_new"] == ["demo/busy"]
-    assert [row["deployment"] for row in sec["right_sizing"]["rows"]] == ["demo/podinfo"]
+    rs = {row["deployment"]: row for row in sec["right_sizing"]["rows"]}
+    assert sec["right_sizing"]["low_confidence"] == ["demo/busy"]
+    assert rs["demo/busy"]["window_reset_by"] == "demo/busy:v2" and rs["demo/busy"]["window"] == "58m"
+    assert rs["demo/podinfo"]["confidence"] == "high" and rs["demo/podinfo"]["window"] == "1w"
     assert any("placeholder" in n for n in r["notes"])
     text = N.TemplateNarrator().narrate(r)
     assert "Days until full" in text and "demo/busy" in text
@@ -173,3 +190,17 @@ def test_local_git_provider(tmp_path, cfg):
     assert [c["title"] for c in out["commits"]] == ["PAY-12 add cache (#42)"]
     assert out["jira_keys"] == ["PAY-12"] and out["prs"] == ["#42"] and out["files"] == ["a"]
     assert LocalGitProvider(str(r)).compare(a, a)["commits"] == []
+
+
+def test_rolling_window_confidence_levels(cfg):
+    from datetime import timedelta
+
+    from deploy_impact.detector.rightsizing import confidence_for, rolling_window
+    from deploy_impact.scope import Scope
+
+    assert [confidence_for(timedelta(hours=h), cfg) for h in (2, 30, 100)] == ["low", "medium", "high"]
+    now = datetime(2026, 12, 31, 12, 0, tzinfo=UTC)
+    w = rolling_window(cfg, FakeReportStore(), Scope(cluster="c", namespace="demo", app="podinfo"), now)
+    assert (w.window_s, w.confidence, w.reset_by) == (7 * 86400, "high", None)
+    w = rolling_window(cfg, FakeReportStore(), Scope(cluster="c", namespace="demo", app="busy"), now)
+    assert w.confidence == "low" and "deploy review found a CPU/memory change" in w.basis

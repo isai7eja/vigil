@@ -41,7 +41,7 @@ def test_four_versions_five_minutes_apart_make_one_batch_review(cfg, store, clus
     # the head's own deploy review is still observing; the batch runs after the head's first checkpoint
     head_done = T(15) + timedelta(seconds=30)
     for now in (T(16), head_done + timedelta(minutes=15, seconds=1)):
-        while (j := e.run_one("w", now=now)) is not None:
+        while e.run_one("w", now=now) is not None:
             pass
     b = store.get(b.id)
     assert b.state == "completed" and b.verdict == "regression"

@@ -187,6 +187,9 @@ class RightSizingCfg(Strict):
     request_quantile: float = 0.95
     request_headroom: float = 1.2
     limit_headroom: float = 1.3
+    window: str = "7d"  # rolling window; cut at the newest version whose review found a usage change
+    low_confidence_below: str = "24h"
+    high_confidence_from: str = "3d"
 
 
 class CostCfg(Strict):

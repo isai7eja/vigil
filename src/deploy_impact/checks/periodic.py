@@ -7,6 +7,7 @@ from datetime import datetime, timedelta
 from typing import Any, NotRequired, Protocol, TypedDict
 
 from deploy_impact.config import Config, fmt_duration, parse_duration
+from deploy_impact.detector.rightsizing import RollingWindow, rolling_window
 from deploy_impact.metrics import queries as Q
 from deploy_impact.metrics.source import MetricsSource, Sample
 from deploy_impact.scope import Scope
@@ -36,6 +37,7 @@ class ReportStore(Protocol):
         self, scope: Scope, start: datetime, end: datetime, reasons: list[str]
     ) -> list[dict[str, Any]]: ...
     def current_version_since(self, scope: Scope) -> datetime | None: ...
+    def deploy_jobs(self, scope: Scope, limit: int = 50) -> list[Any]: ...
 
 
 def _key(s: Sample) -> DepKey:
@@ -103,7 +105,11 @@ class PeriodicReporter:
     def _usage(self, ctx: _Ctx) -> Usage:
         if "_usage" in ctx:
             return ctx["_usage"]
-        sel, w, now = ctx["sel"], ctx["window_s"], ctx["now"]
+        u = self._usage_for(ctx["sel"], ctx["window_s"], ctx["now"])
+        ctx["_usage"] = u
+        return u
+
+    def _usage_for(self, sel: str, w: int, now: datetime) -> Usage:
         q = self.cfg.right_sizing.request_quantile
         u: Usage = {
             "cpu_avg": self._by_dep(Q.dep_cpu_usage_avg(sel, w, self.step, self.rate_w), now),
@@ -113,7 +119,6 @@ class PeriodicReporter:
             "cpu_req": self._by_dep(Q.dep_requests(sel, "cpu", w, self.step), now),
             "mem_req": self._by_dep(Q.dep_requests(sel, "memory", w, self.step), now),
         }
-        ctx["_usage"] = u
         return u
 
     # ---------- checks ----------
@@ -345,22 +350,24 @@ class PeriodicReporter:
         }
 
     def check_right_sizing(self, ctx: _Ctx) -> Section:
-        """Current version only (2.5): versions younger than the window are 'too new, pending deploy review'."""
-        u = self._usage(ctx)
-        rs, cost = self.cfg.right_sizing, self.cfg.cost
-        reps = self._by_dep(Q.dep_replicas(ctx["sel"]), ctx["now"])
-        rows: list[Row] = []
-        too_new: list[str] = []
-        for k in sorted(set(u["cpu_req"]) | set(u["mem_req"])):
-            name = f"{k[0]}/{k[1]}"
-            since = (
-                self.store.current_version_since(Scope(cluster=self.cfg.cluster, namespace=k[0], app=k[1]))
-                if self.store
-                else None
+        """Rolling right-sizing (2.4): per-Deployment window, cut at the newest usage-changing version."""
+        rs, cost, now = self.cfg.right_sizing, self.cfg.cost, ctx["now"]
+        apps = self._usage(ctx)
+        deps = sorted(set(apps["cpu_req"]) | set(apps["mem_req"]))
+        windows: dict[DepKey, RollingWindow] = {
+            k: rolling_window(
+                self.cfg, self.store, Scope(cluster=self.cfg.cluster, namespace=k[0], app=k[1]), now
             )
-            if since and since > ctx["start"]:
-                too_new.append(name)
-                continue
+            for k in deps
+        }
+        usage_by_window: dict[int, Usage] = {}  # deployments sharing a window length share one set of queries
+        for w in {win.window_s for win in windows.values()}:
+            usage_by_window[w] = self._usage_for(ctx["sel"], w, now)
+        reps = self._by_dep(Q.dep_replicas(ctx["sel"]), now)
+        rows: list[Row] = []
+        for k in deps:
+            win = windows[k]
+            u = usage_by_window[win.window_s]
             n = reps.get(k) or 1.0
             cr, mr = (u["cpu_req"].get(k) or 0) / n, (u["mem_req"].get(k) or 0) / n
             cp, mp = (u["cpu_p95"].get(k) or 0) / n, (u["mem_p95"].get(k) or 0) / n
@@ -372,7 +379,7 @@ class PeriodicReporter:
             )
             rows.append(
                 {
-                    "deployment": name,
+                    "deployment": f"{k[0]}/{k[1]}",
                     "replicas": n,
                     "cpu_request": round(cr, 4),
                     "cpu_p95": round(cp, 4),
@@ -381,17 +388,28 @@ class PeriodicReporter:
                     "mem_p95_mib": round(mp / MIB, 1),
                     "mem_recommended_mib": round(rec_m / MIB, 1),
                     "savings_usd_month": round(sav, 2),
+                    "window": fmt_duration(win.window_s),
+                    "confidence": win.confidence,
+                    "window_reset_by": win.reset_by,
                 }
             )
-        rows.sort(key=lambda r: -r["savings_usd_month"])
-        summary = f"request = p{int(rs.request_quantile * 100)} × {rs.request_headroom} per pod (sum of replicas ÷ replicas)."
-        if too_new:
-            summary += " Too new, pending deploy review: " + ", ".join(too_new) + "."
+        rows.sort(key=lambda r: (r["confidence"] == "low", -r["savings_usd_month"]))
+        low = [r["deployment"] for r in rows if r["confidence"] == "low"]
+        summary = (
+            f"request = p{int(rs.request_quantile * 100)} × {rs.request_headroom} per pod over a rolling "
+            f"{rs.window} window, shortened when a deploy review found a CPU/memory change."
+        )
+        if low:
+            summary += (
+                f" Low confidence (under {rs.low_confidence_below} of comparable data): "
+                + ", ".join(low)
+                + "."
+            )
         return {
             "id": "right_sizing",
-            "title": "Right-sizing (current version only)",
+            "title": "Right-sizing (rolling)",
             "summary": summary,
-            "too_new": too_new,
+            "low_confidence": low,
             "columns": [
                 {"key": "deployment", "title": "Deployment"},
                 {"key": "replicas", "title": "Replicas"},
@@ -402,6 +420,8 @@ class PeriodicReporter:
                 {"key": "mem_p95_mib", "title": "Mem p95", "unit": "MiB"},
                 {"key": "mem_recommended_mib", "title": "Mem rec", "unit": "MiB"},
                 {"key": "savings_usd_month", "title": "Savings", "unit": "USD/month"},
+                {"key": "window", "title": "Window"},
+                {"key": "confidence", "title": "Confidence"},
             ],
             "rows": rows[:10],
         }

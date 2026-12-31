@@ -79,6 +79,9 @@ right_sizing:
   request_quantile: 0.95
   request_headroom: 1.2
   limit_headroom: 1.3
+  window: 7d                   # rolling; starts later if a deploy review found a CPU/memory change
+  low_confidence_below: 24h
+  high_confidence_from: 3d
 
 cost:                          # D6 placeholders — replace with real rates
   usd_per_vcpu_hour: 0.04
