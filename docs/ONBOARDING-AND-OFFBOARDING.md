@@ -1,5 +1,8 @@
 # Onboarding and offboarding
 
+> With Claude Code in this repo, the skills `onboard-app` and `offboard-app` (`.claude/skills/`) walk through these
+> steps: validated annotations via GitOps, checks, and a confirmed purge.
+
 Which apps deploy-impact watches, how a team gets the most out of it, and what happens when an app, a team
 or a cluster leaves. The behaviour described here is in the code and covered by tests
 (`tests/test_annotations.py`, `tests/test_offboarding.py`).
@@ -137,7 +140,7 @@ There is no purge command yet. To remove an app's data before retention does it,
 below. They **cannot be undone**: export first if the history matters.
 ```bash
 export KUBECONFIG=./dev/kubeconfig-kind  NS=<namespace>  APP=<deployment>  CLUSTER=<cluster name>
-# 1. stop new work first
+# 1. stop new work first (better: add the annotation in the GitOps manifest; Argo owns the Deployment)
 kubectl annotate deploy -n $NS $APP deploy-impact/exclude=true --overwrite
 # 2. job rows (reviews, investigations, follow-ups) of the app
 kubectl exec -n deploy-impact postgres-0 -- psql -U deploy_impact -d deploy_impact -c \
