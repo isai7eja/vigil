@@ -62,6 +62,13 @@ class TemplateNarrator:
             f"window {a['window_s']}s · evaluated {a['evaluated_at']}",
             "",
         ]
+        if a.get("batch_versions"):
+            lines += [
+                f"**Deploy train** of {len(a['batch_versions'])} versions shipped faster than one review: "
+                + " → ".join(f"`{v}`" for v in a["batch_versions"])
+                + f", reviewed together against the last stable version `{t['old_image']}`.",
+                "",
+            ]
         regressions = [c for c in a["checks"] if c["status"] == "regression"]
         if regressions:
             lines.append(
@@ -92,6 +99,17 @@ class TemplateNarrator:
             f"after {_fmt(cw['requests_total'])} requests ({_fmt(cw['rps'])} rps, {len(cw['pods'])} pods); "
             f"min_requests {a['min_requests']}.",
         ]
+        ls = a.get("vs_last_stable")
+        if ls:
+            worse = [c for c in ls["checks"] if c["status"] == "regression"]
+            lines += [
+                "",
+                f"**vs last stable version** `{ls['image']}`: {VERDICT_TEXT.get(ls['verdict'], ls['verdict'])}.",
+            ]
+            for c in worse:
+                lines.append(
+                    f"- {c['metric']}: {_fmt(c['baseline'], c['unit'])} → {_fmt(c['candidate'], c['unit'])} ({_change(c)})"
+                )
         if a.get("oom_events"):
             lines += ["", "**OOMKilled / eviction events (from the event collector):**"]
             for e in a["oom_events"][:10]:

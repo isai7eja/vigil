@@ -16,11 +16,12 @@ from croniter import croniter
 from deploy_impact.artifacts.store import ArtifactStore, FilesystemArtifactStore, today_key
 from deploy_impact.checks.periodic import PeriodicReporter
 from deploy_impact.config import Config, ConfigHolder, fmt_duration, parse_duration
-from deploy_impact.detector.flags import METRIC_FAMILY, Family, Flag
+from deploy_impact.detector.flags import METRIC_FAMILY, Family, Flag, Trigger
 from deploy_impact.detector.review import Analyzer, DeployTarget
 from deploy_impact.metrics.source import MetricsSource
 from deploy_impact.publish.narrator import make_narrator
 from deploy_impact.publish.publishers import make_publishers, publish_all
+from deploy_impact.scheduler import versions as V
 from deploy_impact.scope import Scope
 from deploy_impact.store.db import Job, Store, utcnow
 from deploy_impact.vcs.gitrefs import code_changes, sha_from_image
@@ -186,6 +187,7 @@ class Engine:
             existing = self.store.find_active(key)
             return "duplicate", existing
         self.store.kv_set(seen_key, {"image": new_image, "at": now.isoformat()})
+        self._maybe_batch(job, now)
         log.info(
             "created deploy_review %s for %s/%s %s → %s (%s)",
             job.id,
@@ -283,6 +285,8 @@ class Engine:
         try:
             if job.type == "deploy_review":
                 return self._run_deploy(job, now or utcnow())
+            if job.type == "batch_review":
+                return self._run_batch(job, now or utcnow())
             return self._run_report(job, now or utcnow())
         except Exception as e:
             log.exception("job %s failed", job.id)
@@ -404,6 +408,7 @@ class Engine:
             if d["verdict"] in ("no_significant_change", "improvement"):
                 d["verdict"] = "regression"
                 d["publish"] = True
+        self._compare_last_stable(job, d, window_s, now)
         try:
             d["code_changes"] = code_changes(cfg, job.old_image, job.new_image)
         except Exception as e:  # never fail the job on code refs
@@ -427,7 +432,7 @@ class Engine:
                 make_publishers(cfg, job.spec.get("publish", ["stdout"])), title, text, d
             )
             results[-1] = result
-            self._flag_regression(job, d, now)
+            self._flag_regression(job, d, now, "deploy_regression")
         if final:
             state = "insufficient_data" if d["verdict"] == "insufficient_data" else "completed"
             return self.store.save(
@@ -495,7 +500,7 @@ class Engine:
             self.artifacts.write_text(scope, "reviews", job.id, f"verdict-{cp}.md", text),
         ]
 
-    def _flag_regression(self, job: Job, d: dict[str, Any], now: datetime) -> None:
+    def _flag_regression(self, job: Job, d: dict[str, Any], now: datetime, trigger: Trigger) -> None:
         """A published regression becomes one flag per problem family (dispatcher dedupes with alerts/scans)."""
         if self.flags is None or d["verdict"] != "regression":
             return
@@ -506,7 +511,7 @@ class Engine:
                 families[fam] = c
         for fam, c in families.items():
             flag = Flag(
-                trigger="deploy_regression",
+                trigger=trigger,
                 family=fam,
                 scope=self._review_scope(job),
                 metric=c["name"],
@@ -521,3 +526,173 @@ class Engine:
                 parent_job_id=job.id,
             )
             log.info("deploy review %s flag %s → %s", job.id, flag.fingerprint, self.flags.submit(flag, now))
+
+    # ================= last stable version + deploy trains (plan 2.4) =================
+
+    def _min_stable_runtime(self, job: Job) -> timedelta:
+        return self._delay(job, parse_duration(self.cfg.deploy_review.last_stable_min_runtime))
+
+    def _versions(self, job: Job) -> list[V.Version]:
+        return V.timeline(self.store.deploy_jobs(self._review_scope(job)))
+
+    def _compare_last_stable(self, job: Job, d: dict[str, Any], window_s: int, now: datetime) -> None:
+        """New version vs the last stable version, when that is not simply the previous version."""
+        if (
+            job.rollout_completed_at is None
+            or job.new_image is None
+            or job.namespace is None
+            or job.deployment is None
+        ):
+            return
+        vs = self._versions(job)
+        idx = next((i for i, v in enumerate(vs) if v.job_id == job.id), len(vs))
+        ls = V.last_stable(vs, idx, self._min_stable_runtime(job), now)
+        if ls is None or ls.until is None or ls.image == job.old_image:
+            return
+        target = DeployTarget(
+            job.namespace, job.deployment, ls.image, job.new_image, ls.until, job.rollout_completed_at
+        )
+        a = Analyzer(self.cfg, self.metrics).analyze_deploy(target, window_s, now).to_dict()
+        d["vs_last_stable"] = {
+            "image": ls.image,
+            "until": ls.until.isoformat(),
+            "verdict": a["verdict"],
+            "checks": a["checks"],
+        }
+        if a["verdict"] == "regression" and d["verdict"] in ("no_significant_change", "improvement"):
+            d["verdict"], d["publish"] = "regression", True
+            d.setdefault("notes", []).append(
+                f"No significant change vs the previous version, but worse than the last stable version {ls.image}:"
+                " the change accumulated over several deploys."
+            )
+
+    def _maybe_batch(self, head: Job, now: datetime) -> Job | None:
+        """≥ batch_after_superseded versions in a row superseded early → one batch review of the train."""
+        cfg = self.cfg
+        if head.namespace is None or head.deployment is None or head.new_image is None:
+            return None
+        vs = self._versions(head)
+        train = V.trailing_train(vs)
+        if len(train) < cfg.deploy_review.batch_after_superseded:
+            return None
+        first = vs.index(train[0])
+        ls = V.last_stable(vs, first, self._min_stable_runtime(head), now)
+        if ls is None or ls.until is None:
+            log.info("deploy train on %s/%s but no last stable version yet", head.namespace, head.deployment)
+            return None
+        scope = self._review_scope(head)
+        key = f"batch:{cfg.cluster}/{head.namespace}/{head.deployment}@{ls.image}"
+        members = [v.image for v in train] + [head.new_image]
+        due = now + self._delay(head, head.spec["checkpoints_s"][0])
+        for b in self.store.active_batches_for(scope):
+            if b.dedupe_key != key:
+                self.store.transition_if_active(b.id, "superseded", f"new train after last stable {ls.image}")
+        existing = self.store.find_active(key)
+        if existing:
+            log.info(
+                "batch %s: train grows to %s versions (head %s)", existing.id, len(members), head.new_image
+            )
+            return self.store.save(
+                existing, release=False, batch_versions=members, new_image=head.new_image, next_run_at=due
+            )
+        job = self.store.insert_job(
+            type="batch_review",
+            dedupe_key=key,
+            spec=head.spec,
+            scope=head.scope,
+            state="observing",
+            next_run_at=due,
+            source="engine",
+            cluster=cfg.cluster,
+            namespace=head.namespace,
+            deployment=head.deployment,
+            app=head.app or head.deployment,
+            argo_app=head.argo_app,
+            old_image=ls.image,
+            new_image=head.new_image,
+            old_source_sha=sha_from_image(cfg, ls.image),
+            rollout_started_at=ls.until,  # baseline window ends where the last stable version was replaced
+            batch_versions=members,
+        )
+        if job:
+            log.info("created batch_review %s: %s vs last stable %s", job.id, members, ls.image)
+        return job
+
+    def _run_batch(self, job: Job, now: datetime) -> Job:
+        """Review the train's newest version against the last stable version, with one combined git compare."""
+        cfg = self.cfg
+        if job.namespace is None or job.deployment is None or job.new_image is None or job.old_image is None:
+            raise ValueError(f"batch_review job {job.id} lacks target fields")
+        if job.rollout_started_at is None:
+            raise ValueError(f"batch_review job {job.id} has no baseline anchor")
+        live = self.cluster.deployment(job.namespace, job.deployment)
+        if live is not None and live.image == job.old_image:
+            return self.store.save(
+                job,
+                state="superseded",
+                finished_at=now,
+                next_run_at=None,
+                error="train rolled back to last stable",
+            )
+        head = self.store.latest_deploy_job(self._review_scope(job))
+        if (
+            live is None
+            or live.image != job.new_image
+            or head is None
+            or head.new_image != job.new_image
+            or head.rollout_completed_at is None
+        ):
+            if now - job.updated_at > ROLLOUT_GIVE_UP:
+                return self.store.save(
+                    job,
+                    state="superseded",
+                    finished_at=now,
+                    next_run_at=None,
+                    error="train head never settled",
+                )
+            return self.store.save(job, next_run_at=now + ROLLOUT_POLL)
+        nominal = job.spec["checkpoints_s"][0]
+        due = head.rollout_completed_at + self._delay(job, nominal)
+        if now < due:
+            return self.store.save(job, next_run_at=due)
+        window_s = min(nominal, int((now - head.rollout_completed_at).total_seconds()))
+        target = DeployTarget(
+            job.namespace,
+            job.deployment,
+            job.old_image,
+            job.new_image,
+            job.rollout_started_at,
+            head.rollout_completed_at,
+        )
+        d = Analyzer(cfg, self.metrics).analyze_deploy(target, window_s, now).to_dict()
+        d.update(
+            kind="batch_review",
+            checkpoint=fmt_duration(nominal),
+            job_id=job.id,
+            batch_versions=job.batch_versions or [],
+        )
+        try:
+            d["code_changes"] = code_changes(
+                cfg, job.old_image, job.new_image
+            )  # one compare over the whole train
+        except Exception as e:  # never fail the job on code refs
+            d["code_changes"] = {"note": f"code references unavailable: {e}"}
+        text = make_narrator(cfg.narrator, cfg.narrator_model).narrate(d)
+        result: dict[str, Any] = {
+            "checkpoint": d["checkpoint"],
+            "evaluated_at": now.isoformat(),
+            "analysis": d,
+            "text": text,
+            "published": {},
+        }
+        result["artifacts"] = self._write_review(job, d, text)
+        job = self.store.save(job, release=False, results=[result])
+        if d["publish"] or d["verdict"] == "regression":
+            title = f"batch-review {job.namespace}-{job.deployment} {len(d['batch_versions'])} versions {d['verdict']}"
+            result["published"] = publish_all(
+                make_publishers(cfg, job.spec.get("publish", ["stdout"])), title, text, d
+            )
+            self._flag_regression(job, d, now, "batch_regression")
+        return self.store.save(
+            job, results=[result], state="completed", verdict=d["verdict"], finished_at=now, next_run_at=None
+        )

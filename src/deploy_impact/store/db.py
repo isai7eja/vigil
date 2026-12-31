@@ -103,6 +103,7 @@ class Job(Base):
     rollout_started_at: Mapped[datetime | None] = mapped_column(UTCDateTime(), nullable=True)
     rollout_completed_at: Mapped[datetime | None] = mapped_column(UTCDateTime(), nullable=True)
     checkpoint_index: Mapped[int] = mapped_column(Integer, default=0)
+    batch_versions: Mapped[list[str] | None] = mapped_column(JSONType, nullable=True)  # batch_review only
     # periodic_report
     report_name: Mapped[str | None] = mapped_column(String(128), nullable=True)
     scheduled_for: Mapped[datetime | None] = mapped_column(UTCDateTime(), nullable=True)
@@ -214,6 +215,20 @@ class Store:
         with self.Session() as s:
             q = select(Job).where(Job.type == "deploy_review", Job.state.in_(DEPLOY_ACTIVE))
             return list(s.scalars(_job_scope(q, scope).order_by(Job.created_at)))
+
+    def deploy_jobs(self, scope: Scope, limit: int = 50) -> list[Job]:
+        """One app's most recent deploy_review jobs, oldest first (its version timeline)."""
+        _require_app(scope)
+        with self.Session() as s:
+            q = select(Job).where(Job.type == "deploy_review")
+            rows = list(s.scalars(_job_scope(q, scope).order_by(Job.created_at.desc()).limit(limit)))
+        return rows[::-1]
+
+    def active_batches_for(self, scope: Scope) -> list[Job]:
+        _require_app(scope)
+        with self.Session() as s:
+            q = select(Job).where(Job.type == "batch_review", Job.state.in_(DEPLOY_ACTIVE))
+            return list(s.scalars(_job_scope(q, scope)))
 
     def latest_deploy_job(self, scope: Scope) -> Job | None:
         _require_app(scope)
