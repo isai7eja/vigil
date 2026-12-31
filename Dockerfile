@@ -1,4 +1,4 @@
 FROM ghcr.io/stefanprodan/podinfo:6.9.2
 COPY --chown=app:app entrypoint.sh /home/app/entrypoint.sh
-ENV LEAK=off CPU_BURN=off APP_VERSION=1.0.1
+ENV LEAK=on CPU_BURN=off APP_VERSION=2.0.0
 ENTRYPOINT ["/bin/sh", "/home/app/entrypoint.sh"]
