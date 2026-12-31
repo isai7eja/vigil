@@ -48,7 +48,10 @@ This happened on the kind cluster (see `TESTING-REPORT.md`):
 5. The investigator checks its identity is read-only (get/list/watch only; `get secrets` → 403), builds a
    **brief** (the flag, the facts the detector measured, links, the playbooks it may run) and starts the
    agent with **only our tools** (no shell, no file access).
-6. The agent queries working set per version (`promql_query`), checks pods and restarts, reads the
+6. (Newer agents, prompt v5, first triage: one pod or all of them (the `load-spread` playbook compares
+   replicas, and traffic vs last week), more traffic or costlier requests, only this app or the whole
+   namespace, and what changed when it started. The findings then say which of these were ruled out.)
+   The agent queries working set per version (`promql_query`), checks pods and restarts, reads the
    `podinfo-flags` ConfigMap (`kubectl get`), reads the app's entrypoint at the deployed commit
    (`git_read_file`), lists node processes (`node_inspect`: the awk leak loop), runs a playbook and draws
    two charts. Every result is stored as **evidence** with an id.

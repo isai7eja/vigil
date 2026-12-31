@@ -85,14 +85,14 @@ def test_resolution_narrowest_scope_wins(tmp_path):
 
 def test_seed_library_has_the_five_plan_playbooks():
     names = set(resolve(ROOT / "playbooks", SCOPE))
-    assert names == {"memory-growth-per-version", "cpu-per-request-by-endpoint", "throttling-vs-limits",
+    assert names == {"memory-growth-per-version", "cpu-per-request-by-endpoint", "throttling-vs-limits", "load-spread",
                      "oom-timeline", "pvc-fill-forecast"}  # fmt: skip
 
 
 def test_playbook_tools(box, cfg):  # noqa: F811  # pytest fixture
     cfg.investigations.playbooks_root = str(ROOT / "playbooks")
     box.ctx.sandbox = ENV
-    assert len(box.list_playbooks()["playbooks"]) == 5
+    assert len(box.list_playbooks()["playbooks"]) == 6
     with pytest.raises(ToolError, match="must be int"):
         box.run_playbook("oom-timeline", {"deployment": "podinfo", "window_s": "1h"})
     with pytest.raises(ToolError, match="unknown playbook"):

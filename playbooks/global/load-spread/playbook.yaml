@@ -1,0 +1,9 @@
+name: load-spread
+description: Is the load on one pod or on all replicas, and is it more traffic or costlier requests? Per-pod CPU and memory side by side, plus the Deployment's request rate and CPU per request now vs a while ago.
+inputs: { deployment: str, compare_offset: "str like 1h or 1w, default 1w (same time last week)", hot_pod_ratio: "float, default 2.0", change_pct: "float, default 20", min_rps: "float, default 0.1" }
+outputs: { pods: "list of {pod, images, cpu_cores, memory_bytes}", spread: "{pods, max_cpu_cores, median_cpu_cores, max_over_median}", traffic: "{requests_per_s, requests_per_s_before, cpu_per_request, cpu_per_request_before}", pattern: "one_hot_pod | more_traffic | costlier_requests | insufficient_data | inconclusive" }
+scope: global
+tags: [cpu, load, replicas, traffic]
+version: 1
+author: human
+approved_by: pending-human-review

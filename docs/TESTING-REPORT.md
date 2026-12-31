@@ -9,11 +9,11 @@ Slack, Jira or Confluence was touched. GitHub (`isai7eja/vigil`) was used for co
 
 Every commit passed all four before it was made:
 
-| Check | Command | Result at the last commit (two-way Slack) |
+| Check | Command | Result at the last commit (triage + load-spread) |
 |---|---|---|
 | Lint + format | `uv run ruff check . && uv run ruff format --check .` | clean |
-| Types | `uv run mypy` (strict) | `Success: no issues found in 67 source files` |
-| Tests | `uv run pytest -q` | **314 passed** (about 15 s) |
+| Types | `uv run mypy` (strict) | `Success: no issues found in 68 source files` |
+| Tests | `uv run pytest -q` | **320 passed** (about 15 s) |
 | Rules | `dev/ci/check-rules.sh` (promtool in Docker) | `SUCCESS: 25 rules found` |
 
 The tests check behaviour, using recorded fixtures and fakes. None of them call an LLM.
@@ -32,7 +32,7 @@ The tests check behaviour, using recorded fixtures and fakes. None of them call 
 | `tests/test_agent_identity.py` | 6 | In-cluster agent identity: manifest (SA, projected token, no automount, read-only fs, NetworkPolicy), `--selfcheck`, idle without a runtime, no identity → exit 2, kubectl missing → clear error. |
 | `tests/test_triggers.py` | 9 | Trigger funnel: severity, memory forecast, opt-in team alerts, info → digest, daily digest report, deduped and resolved alerts on the timeline (cluster-scoped), critical claimed first, rollout hold. |
 | other `tests/` | 56 | Analyzer, narrator traceability, periodic reports, scope on every store and artifact query, migrations, annotations, event sources, discovery, recorded live fixtures. |
-| `playbooks/*/test_run.py` | 9 | Each seed playbook against a fake SDK, including deployment scoping and the recorded working set. |
+| `playbooks/*/test_run.py` | 15 | Each seed playbook against a fake SDK, including deployment scoping and the recorded working set. `load-spread`: sidecars counted once, a rollout is not a hot pod, more traffic vs costlier requests compared with last week, too little traffic → `insufficient_data`, PromQL injection through inputs refused. |
 
 ## 2. Live checks on kind
 
@@ -156,6 +156,7 @@ The tests check behaviour, using recorded fixtures and fakes. None of them call 
 | A test that failed about 1 in 35 runs | The validator took numbers from the **whole** brief, including random job UUIDs. A UUID with digits near an invented number made that number pass. | Only the detector's `summary`, `facts` and `links` are citable. All real runs re-validated: same results. Regression test added. |
 | code-reviewer + promql-reviewer, offboarding (1 MUST, 13 SHOULD) | Any Kubernetes API error (403, 5xx) read as "deployment deleted", which with the new give-up rule would close every waiting review during an outage. Alert labels, pod hashes and image tags could still back invented numbers. The collector read the exclusion list once. `[`/`]` globs meant different things in Python and PromQL. | Only HTTP 404 means deleted; id-like values are never evidence; the collector asks the live config; namespace patterns are validated. Prompt v4. |
 | Writing the offboarding doc | Alerts for an app annotated `exclude` or an excluded namespace still started investigations. A review whose Deployment was deleted polled forever. Namespace globs worked only in reports. `seen:` and vote keys were never pruned. | All fixed (`tests/test_offboarding.py`). |
+| promql-reviewer, load-spread (1 MUST, 5 SHOULD) | `sum by (pod, image)` counted a pod with a sidecar twice, so the spread could flag a "hot pod" that was not. Aggregations dropped `namespace`. Traffic was compared with 1 h ago only. Inputs went into PromQL unchecked. No minimum-traffic gate. Pods of two versions during a rollout were compared as one group. | Per-pod sums; a pod's version is its set of images and the spread is taken within the most common one; `namespace` kept; default comparison is the same time last week; names and offset validated; `min_rps` gate → `insufficient_data`. Six tests. |
 | My own test of the sandbox | Refusing the `_ctypes` import broke numpy. | `_ctypes` is allowed. `ctypes.dlopen` is still refused by the audit event. |
 
 ## 4. Not tested yet
@@ -163,4 +164,5 @@ The tests check behaviour, using recorded fixtures and fakes. None of them call 
 - A train verdict with enough traffic (it needs a longer window than the 3-minute dev floor at about 7 rps).
 - The 24h noise baseline. The cluster has existed for a few hours only.
 - The production `AgentSdkRunner`: no API key by design. It refuses with a clear error (tested).
-- A real Slack app (bot token, signing secret, public events URL). Everything up to the HTTP boundary is tested with signed simulated requests.
+- Inbound events from the real Slack app (replies, reactions). Posting to the real channel works (see section 2); receiving needs the Socket Mode bridge and the app-level `xapp-` token, which is not configured yet. Everything up to the HTTP boundary is tested with signed simulated requests.
+- The `load-spread` playbook and prompt v5 on kind: unit tested only, not released yet.
