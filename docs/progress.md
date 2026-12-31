@@ -40,16 +40,21 @@ Plan: `plan.md` (Revision 3.1). Decisions made while working alone: `docs/decisi
 | 8.5 AgentRunner | done | `ClaudeCliRunner` (MCP-only flags verified with the real CLI); `AgentSdkRunner` refuses until a key exists |
 | 8.6 Dispatcher → jobs | done | queue, concurrency, daily budget, self-check gate, retries (tests) |
 | 8.7 Evidence validator | done | fabricated number + unbacked claim dropped (test); unit-aware matching (0030) |
-| 8.8 Prompt | done | `config/prompts/investigator.md` v1, version recorded per run |
+| 8.8 Prompt | done | `config/prompts/investigator.md` v2 (metric rules, recorded-series labels, citability), version recorded per run |
 | 8.9 Slack (files) | done | Block Kit JSON → `slack_message.json` + markdown; no Slack API calls (0026) |
 | 8.10 Two-way Slack | not started | later slice per plan |
+| 8 hardening | done | all code-reviewer (16) and PromQL-reviewer (7) MUSTs fixed with regression tests; sandbox re-verified live (0037) |
+| Trigger funnel | done | severity, memory forecast alert, opt-in team alerts, timelines, `send_resolved`, rollout hold (0036); live on kind |
+| 9 Scenarios | partial | leak → OOM alert + scan dedupe → 2 real investigations found the flag cause; team alert fire/resolve; deploy train → one batch review. See `docs/TESTING-REPORT.md` |
 
 ## Next
 
-Phase 9 scenario runs (in progress: scan leak → investigation live), then APPROVAL GATE 3 material.
+APPROVAL GATE 3: review `docs/DECISIONS-FOR-REVIEW.md` and `docs/TESTING-REPORT.md`. Then: digest report for info
+flags, silences / SLO burn / HPA / node pressure triggers, two-way Slack, production agent identity (0034).
 
 ## Open problems
 
 - 24h noise baseline not run (cluster has existed for ~1.5h).
 - Feature flags: podinfo ≥ 3.1.0 reads ConfigMap `podinfo-flags` (`dev/flags.sh leak|cpu on|off`), no deploy needed.
 - Production agent identity for the in-cluster tool server (decision 0034) not implemented.
+- The agent kubeconfig (`dev/agent-kubeconfig.sh 2h`) is short-lived; re-create it before a local investigator run.

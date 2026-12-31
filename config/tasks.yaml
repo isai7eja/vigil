@@ -40,7 +40,7 @@ thresholds:                    # max(3 × observed std-dev, floor). Floors below
 
 deploy_review:
   enabled: true
-  checkpoints: [15m, 1h]               # Rev 3: short reviews; long-term work belongs to the continuous scan
+  checkpoints: [15m, 1h]               # short reviews; long-term work belongs to the continuous scan
   min_requests: 2000
   last_stable_min_runtime: 1h
   batch_after_superseded: 2
