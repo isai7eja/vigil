@@ -8,3 +8,4 @@ publishers:
   file: { dir: /artifacts/_published }
 artifacts:
   root: /artifacts
+  profiles_root: /artifacts/_profiles

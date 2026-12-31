@@ -351,3 +351,69 @@ def rule_equivalence(ns_sel: str, rate_w: str = "5m") -> dict[str, tuple[str, st
             rec("deploy_impact:deployment_resource_requests:sum", ', resource="memory"'),
         ),
     }
+
+
+# ---------- discovery (Phase 7.10) ----------
+# Instant queries only, so discovery runs against any Prometheus-compatible endpoint and replays from fixtures.
+
+SECTION4_METRICS = (
+    "container_cpu_usage_seconds_total",
+    "container_memory_working_set_bytes",
+    "container_cpu_cfs_throttled_periods_total",
+    "container_cpu_cfs_periods_total",
+    "kube_pod_container_resource_requests",
+    "kube_pod_container_resource_limits",
+    "kube_pod_owner",
+    "kube_replicaset_owner",
+    "kube_pod_container_info",
+    "kubelet_volume_stats_used_bytes",
+    "kubelet_volume_stats_capacity_bytes",
+    "nginx_ingress_controller_requests",
+)
+INFRA_JOBS = "kubelet|kube-state-metrics|node-exporter|apiserver|coredns"
+SCRAPE_PROBE_S = 600
+
+
+def disc_metric_present(name: str) -> str:
+    return f"count({name})"
+
+
+def disc_scrape_interval_by_job() -> str:
+    """Seconds between scrapes per job, from how many `up` samples the last 10 min hold."""
+    return f"{SCRAPE_PROBE_S} / max by (job) (count_over_time(up[{SCRAPE_PROBE_S}s]))"
+
+
+def disc_recorded_series() -> str:
+    return 'count by (__name__) ({__name__=~"deploy_impact:.+"})'
+
+
+def disc_deployments(ns_sel: str) -> str:
+    return f"count by (namespace, deployment) (deploy_impact:pod_deployment:info{{{ns_sel}}})"
+
+
+def disc_containers(ns: str, deployment: str) -> str:
+    """Containers and images of one Deployment's current pods."""
+    return (
+        f'count by (container, image) (deploy_impact:pod_container_image:info{{namespace="{q(ns)}"}}'
+        f' and on (namespace, pod) deploy_impact:pod_deployment:info{{namespace="{q(ns)}", deployment="{q(deployment)}"}})'
+    )
+
+
+def disc_app_metrics(ns: str, deployment: str) -> str:
+    """Metric names the app's own pods expose (infrastructure exporters excluded)."""
+    return (
+        f'count by (__name__) ({{namespace="{q(ns)}", job!~"{INFRA_JOBS}", __name__!~"deploy_impact:.+"}}'
+        f' and on (namespace, pod) deploy_impact:pod_deployment:info{{namespace="{q(ns)}", deployment="{q(deployment)}"}})'
+    )
+
+
+def disc_ingress_hosts(ns: str, service: str) -> str:
+    return f'count by (host, path) (kube_ingress_path{{namespace="{q(ns)}", service_name="{q(service)}"}})'
+
+
+def disc_baseline(series: str, ns: str, deployment: str, window_s: int) -> str:
+    """Median over the window of a per-Deployment recorded series (typical value for the app profile)."""
+    return (
+        f"quantile_over_time(0.5, (sum by (namespace, deployment) "
+        f'({series}{{namespace="{q(ns)}", deployment="{q(deployment)}"}}))[{window_s}s:5m])'
+    )

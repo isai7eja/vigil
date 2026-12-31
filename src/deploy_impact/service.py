@@ -29,6 +29,7 @@ POLL_INTERVAL_S = 120
 DISCOVERY_EVERY_S = 3600  # event-source discovery and collector pruning (plan 2.15: startup and hourly)
 SCAN_SLOT_KEEP = timedelta(days=1)
 FLAG_COUNTER_KEEP = timedelta(hours=2)
+DISCOVERY_JOBS_LOOKBACK = 500  # recent deploy reviews scanned for each app's Argo Application
 APPS = AppDirectory()  # Deployment annotations, listed once per 5 min for scans and flag dispatch
 ARTIFACT_CLEANUP_EVERY = timedelta(hours=6)
 
@@ -105,6 +106,37 @@ def scan_once(engine: Engine, dispatcher: FlagDispatcher, now: datetime) -> list
     return refs
 
 
+def discover(engine: Engine, now: datetime, only_new: bool) -> list[str]:
+    """Profiles (7.10): full refresh once per hour across replicas (slot), new apps after every scan."""
+    from deploy_impact.discovery.profiles import ProfileStore, refresh
+
+    cfg = engine.cfg
+    if not only_new and not engine.store.kv_claim(
+        f"profile-slot:{cfg.cluster}:{now:%Y%m%dT%H}", {"at": now.isoformat()}
+    ):
+        return []
+    retention = (
+        engine.metrics.runtime_retention_seconds() if isinstance(engine.metrics, PrometheusSource) else None
+    )
+    root = os.environ.get("PROFILES_ROOT") or cfg.artifacts.profiles_root
+    argo = {
+        (j.namespace, j.deployment): j.argo_app
+        for j in reversed(engine.store.list_jobs(DISCOVERY_JOBS_LOOKBACK, "deploy_review"))
+        if j.namespace and j.deployment and j.argo_app
+    }
+    return refresh(
+        cfg,
+        engine.metrics,
+        ProfileStore(root),
+        APPS,
+        now,
+        event_source=engine.events.name,
+        retention_s=retention,
+        argo_apps=argo,
+        only_new=only_new,
+    )
+
+
 def scan_loop(engine: Engine) -> None:
     """Continuous scan (plan 2.4) plus housekeeping: artifact retention and old scan slots."""
     dispatcher = make_dispatcher(engine)
@@ -112,8 +144,9 @@ def scan_loop(engine: Engine) -> None:
     while not STOP.is_set():
         now = datetime.now(UTC)
         try:
-            if engine.cfg.scan.enabled:
-                scan_once(engine, dispatcher, now)
+            if engine.cfg.scan.enabled and scan_once(engine, dispatcher, now) is not None:
+                discover(engine, now, only_new=True)
+            discover(engine, now, only_new=False)
             if now - last_cleanup > ARTIFACT_CLEANUP_EVERY:
                 removed = engine.artifacts.cleanup(RetentionDays(**engine.cfg.artifacts.retention_days), now)
                 store, inv = engine.store, engine.cfg.investigations
@@ -124,6 +157,7 @@ def scan_loop(engine: Engine) -> None:
                     + store.kv_delete_prefix_older("flag:", now - cooldown - FLAG_COUNTER_KEEP)
                     # streaks of Deployments no longer scanned (deleted apps) stop being updated
                     + store.kv_delete_prefix_older("scan:", now - SCAN_SLOT_KEEP)
+                    + store.kv_delete_prefix_older("profile-slot:", now - SCAN_SLOT_KEEP)
                 )
                 log.info("housekeeping: %s expired artifacts, %s stale kv keys removed", removed, kv)
                 last_cleanup = now

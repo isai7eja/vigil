@@ -298,6 +298,7 @@ class HarnessCfg(Strict):
 
 class ArtifactsCfg(Strict):
     root: str = "artifacts"
+    profiles_root: str = "profiles"  # environment/app profiles (plan 2.8), refreshed by discovery
     retention_days: dict[str, int] = Field(
         default_factory=lambda: {"scans": 30, "reviews": 90, "investigations": 90, "reports": 180}
     )

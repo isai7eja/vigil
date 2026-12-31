@@ -237,6 +237,28 @@ def cmd_verify_rules(args: argparse.Namespace) -> int:
     return 0 if ok else 1
 
 
+def cmd_discover(args: argparse.Namespace) -> int:
+    """Write environment + app profiles once (and print them)."""
+    from deploy_impact.cluster.annotations import AppDirectory
+    from deploy_impact.discovery.profiles import ProfileStore, refresh
+
+    cfg = load_config(args.config)
+    store = ProfileStore(args.out or cfg.artifacts.profiles_root)
+    if args.annotations:
+        from deploy_impact.cluster.k8s import load_kube
+
+        load_kube()
+    apps = AppDirectory() if args.annotations else AppDirectory(lambda: {})
+    m = _metrics(cfg, args)
+    live = getattr(m, "inner", m)  # RecordingSource wraps the live source
+    retention = live.runtime_retention_seconds() if hasattr(live, "runtime_retention_seconds") else None
+    refs = refresh(
+        cfg, m, store, apps, _parse_time(args.at), event_source=args.event_source, retention_s=retention
+    )
+    print(json.dumps({r: store.read(r) for r in refs}, indent=1))
+    return 0
+
+
 def cmd_serve(args: argparse.Namespace) -> int:
     from deploy_impact import service
 
@@ -308,6 +330,16 @@ def main(argv: list[str] | None = None) -> int:
     vr.add_argument("--fixture")
     vr.add_argument("--record")
     vr.set_defaults(fn=cmd_verify_rules)
+
+    dc = sub.add_parser("discover", help="write environment and app profiles (Phase 7.10)")
+    dc.add_argument("--out", help="profiles root (default artifacts.profiles_root)")
+    dc.add_argument("--at")
+    dc.add_argument("--annotations", action="store_true", help="read Deployment annotations from the cluster")
+    dc.add_argument("--event-source", default="collector")
+    dc.add_argument("--prometheus")
+    dc.add_argument("--fixture")
+    dc.add_argument("--record")
+    dc.set_defaults(fn=cmd_discover)
 
     s = sub.add_parser("serve", help="run a service process")
     s.add_argument("process", choices=["api", "scheduler", "worker", "collector", "poller", "scan", "all"])

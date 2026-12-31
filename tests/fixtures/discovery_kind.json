@@ -1,0 +1,695 @@
+{
+ "04cc163428117edeb5fa1748": {
+  "at": "2026-12-31T18:41:09+00:00",
+  "query": "count(kube_replicaset_owner)",
+  "result": [
+   {
+    "labels": {},
+    "value": 33.0
+   }
+  ]
+ },
+ "07abf20db351fecab1fd5d51": {
+  "at": "2026-12-31T18:41:09+00:00",
+  "query": "count(kube_pod_container_resource_requests)",
+  "result": [
+   {
+    "labels": {},
+    "value": 61.0
+   }
+  ]
+ },
+ "1c123ecae6f29883051f95ef": {
+  "at": "2026-12-31T18:41:09+00:00",
+  "query": "count by (namespace, deployment) (deploy_impact:pod_deployment:info{namespace!~\"^(deploy\\\\-impact|monitoring|argocd|kube\\\\-system|local\\\\-path\\\\-storage|ingress\\\\-nginx|gitea|loadgen)$\"})",
+  "result": [
+   {
+    "labels": {
+     "deployment": "podinfo",
+     "namespace": "demo"
+    },
+    "value": 2.0
+   }
+  ]
+ },
+ "20d76835430a64f5d65f3b8f": {
+  "at": "2026-12-31T18:41:09+00:00",
+  "query": "quantile_over_time(0.5, (sum by (namespace, deployment) (deploy_impact:deployment_memory:sum{namespace=\"demo\", deployment=\"podinfo\"}))[86400s:5m])",
+  "result": [
+   {
+    "labels": {
+     "deployment": "podinfo",
+     "namespace": "demo"
+    },
+    "value": 67899392.0
+   }
+  ]
+ },
+ "298a02abed7b470cf0174bbe": {
+  "at": "2026-12-31T18:41:09+00:00",
+  "query": "count(nginx_ingress_controller_requests)",
+  "result": [
+   {
+    "labels": {},
+    "value": 4.0
+   }
+  ]
+ },
+ "43fd20c7e4ce1869730df74f": {
+  "at": "2026-12-31T18:41:09+00:00",
+  "query": "count(kube_pod_container_info)",
+  "result": [
+   {
+    "labels": {},
+    "value": 37.0
+   }
+  ]
+ },
+ "46045a68742c39415ec17ce3": {
+  "at": "2026-12-31T18:41:09+00:00",
+  "query": "count(kubelet_volume_stats_capacity_bytes)",
+  "result": []
+ },
+ "710701dfc7d7d84a0f04459c": {
+  "at": "2026-12-31T18:41:09+00:00",
+  "query": "quantile_over_time(0.5, (sum by (namespace, deployment) (deploy_impact:deployment_pods:count{namespace=\"demo\", deployment=\"podinfo\"}))[86400s:5m])",
+  "result": [
+   {
+    "labels": {
+     "deployment": "podinfo",
+     "namespace": "demo"
+    },
+    "value": 2.0
+   }
+  ]
+ },
+ "710ffce3af83d7c760c8d281": {
+  "at": "2026-12-31T18:41:09+00:00",
+  "query": "count by (__name__) ({namespace=\"demo\", job!~\"kubelet|kube-state-metrics|node-exporter|apiserver|coredns\", __name__!~\"deploy_impact:.+\"} and on (namespace, pod) deploy_impact:pod_deployment:info{namespace=\"demo\", deployment=\"podinfo\"})",
+  "result": [
+   {
+    "labels": {
+     "__name__": "go_gc_duration_seconds"
+    },
+    "value": 10.0
+   },
+   {
+    "labels": {
+     "__name__": "go_gc_duration_seconds_sum"
+    },
+    "value": 2.0
+   },
+   {
+    "labels": {
+     "__name__": "go_gc_duration_seconds_count"
+    },
+    "value": 2.0
+   },
+   {
+    "labels": {
+     "__name__": "go_gc_gogc_percent"
+    },
+    "value": 2.0
+   },
+   {
+    "labels": {
+     "__name__": "go_gc_gomemlimit_bytes"
+    },
+    "value": 2.0
+   },
+   {
+    "labels": {
+     "__name__": "go_goroutines"
+    },
+    "value": 2.0
+   },
+   {
+    "labels": {
+     "__name__": "go_info"
+    },
+    "value": 2.0
+   },
+   {
+    "labels": {
+     "__name__": "go_memstats_alloc_bytes"
+    },
+    "value": 2.0
+   },
+   {
+    "labels": {
+     "__name__": "go_memstats_alloc_bytes_total"
+    },
+    "value": 2.0
+   },
+   {
+    "labels": {
+     "__name__": "go_memstats_buck_hash_sys_bytes"
+    },
+    "value": 2.0
+   },
+   {
+    "labels": {
+     "__name__": "go_memstats_frees_total"
+    },
+    "value": 2.0
+   },
+   {
+    "labels": {
+     "__name__": "go_memstats_gc_sys_bytes"
+    },
+    "value": 2.0
+   },
+   {
+    "labels": {
+     "__name__": "go_memstats_heap_alloc_bytes"
+    },
+    "value": 2.0
+   },
+   {
+    "labels": {
+     "__name__": "go_memstats_heap_idle_bytes"
+    },
+    "value": 2.0
+   },
+   {
+    "labels": {
+     "__name__": "go_memstats_heap_inuse_bytes"
+    },
+    "value": 2.0
+   },
+   {
+    "labels": {
+     "__name__": "go_memstats_heap_objects"
+    },
+    "value": 2.0
+   },
+   {
+    "labels": {
+     "__name__": "go_memstats_heap_released_bytes"
+    },
+    "value": 2.0
+   },
+   {
+    "labels": {
+     "__name__": "go_memstats_heap_sys_bytes"
+    },
+    "value": 2.0
+   },
+   {
+    "labels": {
+     "__name__": "go_memstats_last_gc_time_seconds"
+    },
+    "value": 2.0
+   },
+   {
+    "labels": {
+     "__name__": "go_memstats_mallocs_total"
+    },
+    "value": 2.0
+   },
+   {
+    "labels": {
+     "__name__": "go_memstats_mcache_inuse_bytes"
+    },
+    "value": 2.0
+   },
+   {
+    "labels": {
+     "__name__": "go_memstats_mcache_sys_bytes"
+    },
+    "value": 2.0
+   },
+   {
+    "labels": {
+     "__name__": "go_memstats_mspan_inuse_bytes"
+    },
+    "value": 2.0
+   },
+   {
+    "labels": {
+     "__name__": "go_memstats_mspan_sys_bytes"
+    },
+    "value": 2.0
+   },
+   {
+    "labels": {
+     "__name__": "go_memstats_next_gc_bytes"
+    },
+    "value": 2.0
+   },
+   {
+    "labels": {
+     "__name__": "go_memstats_other_sys_bytes"
+    },
+    "value": 2.0
+   },
+   {
+    "labels": {
+     "__name__": "go_memstats_stack_inuse_bytes"
+    },
+    "value": 2.0
+   },
+   {
+    "labels": {
+     "__name__": "go_memstats_stack_sys_bytes"
+    },
+    "value": 2.0
+   },
+   {
+    "labels": {
+     "__name__": "go_memstats_sys_bytes"
+    },
+    "value": 2.0
+   },
+   {
+    "labels": {
+     "__name__": "go_sched_gomaxprocs_threads"
+    },
+    "value": 2.0
+   },
+   {
+    "labels": {
+     "__name__": "go_threads"
+    },
+    "value": 2.0
+   },
+   {
+    "labels": {
+     "__name__": "http_request_duration_seconds_bucket"
+    },
+    "value": 120.0
+   },
+   {
+    "labels": {
+     "__name__": "http_request_duration_seconds_sum"
+    },
+    "value": 10.0
+   },
+   {
+    "labels": {
+     "__name__": "http_request_duration_seconds_count"
+    },
+    "value": 10.0
+   },
+   {
+    "labels": {
+     "__name__": "http_requests_total"
+    },
+    "value": 4.0
+   },
+   {
+    "labels": {
+     "__name__": "process_cpu_seconds_total"
+    },
+    "value": 2.0
+   },
+   {
+    "labels": {
+     "__name__": "process_max_fds"
+    },
+    "value": 2.0
+   },
+   {
+    "labels": {
+     "__name__": "process_network_receive_bytes_total"
+    },
+    "value": 2.0
+   },
+   {
+    "labels": {
+     "__name__": "process_network_transmit_bytes_total"
+    },
+    "value": 2.0
+   },
+   {
+    "labels": {
+     "__name__": "process_open_fds"
+    },
+    "value": 2.0
+   },
+   {
+    "labels": {
+     "__name__": "process_resident_memory_bytes"
+    },
+    "value": 2.0
+   },
+   {
+    "labels": {
+     "__name__": "process_start_time_seconds"
+    },
+    "value": 2.0
+   },
+   {
+    "labels": {
+     "__name__": "process_virtual_memory_bytes"
+    },
+    "value": 2.0
+   },
+   {
+    "labels": {
+     "__name__": "process_virtual_memory_max_bytes"
+    },
+    "value": 2.0
+   },
+   {
+    "labels": {
+     "__name__": "promhttp_metric_handler_requests_in_flight"
+    },
+    "value": 2.0
+   },
+   {
+    "labels": {
+     "__name__": "promhttp_metric_handler_requests_total"
+    },
+    "value": 6.0
+   },
+   {
+    "labels": {
+     "__name__": "up"
+    },
+    "value": 2.0
+   },
+   {
+    "labels": {
+     "__name__": "scrape_duration_seconds"
+    },
+    "value": 2.0
+   },
+   {
+    "labels": {
+     "__name__": "scrape_samples_scraped"
+    },
+    "value": 2.0
+   },
+   {
+    "labels": {
+     "__name__": "scrape_samples_post_metric_relabeling"
+    },
+    "value": 2.0
+   },
+   {
+    "labels": {
+     "__name__": "scrape_series_added"
+    },
+    "value": 2.0
+   }
+  ]
+ },
+ "7375107ce7d739f193550eea": {
+  "at": "2026-12-31T18:41:09+00:00",
+  "query": "count(kube_pod_container_resource_limits)",
+  "result": [
+   {
+    "labels": {},
+    "value": 17.0
+   }
+  ]
+ },
+ "74305e0a22067666e1ae0007": {
+  "at": "2026-12-31T18:41:09+00:00",
+  "query": "quantile_over_time(0.5, (sum by (namespace, deployment) (deploy_impact:deployment_requests:rate5m{namespace=\"demo\", deployment=\"podinfo\"}))[86400s:5m])",
+  "result": [
+   {
+    "labels": {
+     "deployment": "podinfo",
+     "namespace": "demo"
+    },
+    "value": 8.592592592592592
+   }
+  ]
+ },
+ "8b163045f8effb29b2783e31": {
+  "at": "2026-12-31T18:41:09+00:00",
+  "query": "count(container_cpu_usage_seconds_total)",
+  "result": [
+   {
+    "labels": {},
+    "value": 99.0
+   }
+  ]
+ },
+ "ad4afcb495115b5b9b15141c": {
+  "at": "2026-12-31T18:41:09+00:00",
+  "query": "count(kube_pod_owner)",
+  "result": [
+   {
+    "labels": {},
+    "value": 31.0
+   }
+  ]
+ },
+ "ad823603529b47760b06d59b": {
+  "at": "2026-12-31T18:41:09+00:00",
+  "query": "count(container_cpu_cfs_throttled_periods_total)",
+  "result": [
+   {
+    "labels": {},
+    "value": 4.0
+   }
+  ]
+ },
+ "af3426916affda6b82c0d341": {
+  "at": "2026-12-31T18:41:09+00:00",
+  "query": "count(kubelet_volume_stats_used_bytes)",
+  "result": []
+ },
+ "b4bde0df706a1bb8cf849048": {
+  "at": "2026-12-31T18:41:09+00:00",
+  "query": "count by (container, image) (deploy_impact:pod_container_image:info{namespace=\"demo\"} and on (namespace, pod) deploy_impact:pod_deployment:info{namespace=\"demo\", deployment=\"podinfo\"})",
+  "result": [
+   {
+    "labels": {
+     "container": "podinfo",
+     "image": "docker.io/demo/podinfo:v3.1.0-d806bf4"
+    },
+    "value": 2.0
+   }
+  ]
+ },
+ "bde816468ac96b5a7c3d064d": {
+  "at": "2026-12-31T18:41:09+00:00",
+  "query": "count(container_cpu_cfs_periods_total)",
+  "result": [
+   {
+    "labels": {},
+    "value": 4.0
+   }
+  ]
+ },
+ "c1317d4e6aa6b23d2b7b2f12": {
+  "at": "2026-12-31T18:41:09+00:00",
+  "query": "count(container_memory_working_set_bytes)",
+  "result": [
+   {
+    "labels": {},
+    "value": 99.0
+   }
+  ]
+ },
+ "ca68615408fb9b9d6395649f": {
+  "at": "2026-12-31T18:41:09+00:00",
+  "query": "600 / max by (job) (count_over_time(up[600s]))",
+  "result": [
+   {
+    "labels": {
+     "job": "kubelet"
+    },
+    "value": 10.0
+   },
+   {
+    "labels": {
+     "job": "node-exporter"
+    },
+    "value": 30.0
+   },
+   {
+    "labels": {
+     "job": "coredns"
+    },
+    "value": 30.0
+   },
+   {
+    "labels": {
+     "job": "kps-kube-prometheus-stack-prometheus"
+    },
+    "value": 30.0
+   },
+   {
+    "labels": {
+     "job": "apiserver"
+    },
+    "value": 30.0
+   },
+   {
+    "labels": {
+     "job": "kps-kube-prometheus-stack-operator"
+    },
+    "value": 30.0
+   },
+   {
+    "labels": {
+     "job": "kube-state-metrics"
+    },
+    "value": 30.0
+   },
+   {
+    "labels": {
+     "job": "ingress-nginx-controller-metrics"
+    },
+    "value": 30.0
+   },
+   {
+    "labels": {
+     "job": "kps-kube-prometheus-stack-alertmanager"
+    },
+    "value": 30.0
+   },
+   {
+    "labels": {
+     "job": "demo/podinfo"
+    },
+    "value": 30.0
+   }
+  ]
+ },
+ "d6c134b6cde21484f3e5bf92": {
+  "at": "2026-12-31T18:41:09+00:00",
+  "query": "count by (host, path) (kube_ingress_path{namespace=\"demo\", service_name=\"podinfo\"})",
+  "result": [
+   {
+    "labels": {
+     "host": "podinfo.local",
+     "path": "/"
+    },
+    "value": 1.0
+   }
+  ]
+ },
+ "dc3433d863be3a8253298a5f": {
+  "at": "2026-12-31T18:41:09+00:00",
+  "query": "count by (__name__) ({__name__=~\"deploy_impact:.+\"})",
+  "result": [
+   {
+    "labels": {
+     "__name__": "deploy_impact:pod_deployment:info"
+    },
+    "value": 17.0
+   },
+   {
+    "labels": {
+     "__name__": "deploy_impact:pod_container_image:info"
+    },
+    "value": 37.0
+   },
+   {
+    "labels": {
+     "__name__": "deploy_impact:container_cpu:rate5m"
+    },
+    "value": 21.0
+   },
+   {
+    "labels": {
+     "__name__": "deploy_impact:container_memory_working_set:bytes"
+    },
+    "value": 21.0
+   },
+   {
+    "labels": {
+     "__name__": "deploy_impact:deployment_cpu:sum"
+    },
+    "value": 14.0
+   },
+   {
+    "labels": {
+     "__name__": "deploy_impact:deployment_memory:sum"
+    },
+    "value": 14.0
+   },
+   {
+    "labels": {
+     "__name__": "deploy_impact:deployment_pods:count"
+    },
+    "value": 14.0
+   },
+   {
+    "labels": {
+     "__name__": "deploy_impact:deployment_resource_requests:sum"
+    },
+    "value": 26.0
+   },
+   {
+    "labels": {
+     "__name__": "deploy_impact:deployment_resource_limits:sum"
+    },
+    "value": 6.0
+   },
+   {
+    "labels": {
+     "__name__": "deploy_impact:deployment_requests:rate5m"
+    },
+    "value": 1.0
+   },
+   {
+    "labels": {
+     "__name__": "deploy_impact:deployment_errors:rate5m"
+    },
+    "value": 1.0
+   },
+   {
+    "labels": {
+     "__name__": "deploy_impact:deployment_error_ratio:5m"
+    },
+    "value": 1.0
+   },
+   {
+    "labels": {
+     "__name__": "deploy_impact:deployment_latency_p95:5m"
+    },
+    "value": 1.0
+   },
+   {
+    "labels": {
+     "__name__": "deploy_impact:deployment_cpu_per_request:ratio"
+    },
+    "value": 1.0
+   },
+   {
+    "labels": {
+     "__name__": "deploy_impact:deployment_memory_per_request:ratio"
+    },
+    "value": 1.0
+   },
+   {
+    "labels": {
+     "__name__": "deploy_impact:container_throttling:ratio5m"
+    },
+    "value": 2.0
+   },
+   {
+    "labels": {
+     "__name__": "deploy_impact:container_cpu_cfs_throttled_periods:rate5m"
+    },
+    "value": 2.0
+   },
+   {
+    "labels": {
+     "__name__": "deploy_impact:container_cpu_cfs_periods:rate5m"
+    },
+    "value": 2.0
+   }
+  ]
+ },
+ "fdbe3fc2ad07fc93b4cfbc63": {
+  "at": "2026-12-31T18:41:09+00:00",
+  "query": "quantile_over_time(0.5, (sum by (namespace, deployment) (deploy_impact:deployment_cpu:sum{namespace=\"demo\", deployment=\"podinfo\"}))[86400s:5m])",
+  "result": [
+   {
+    "labels": {
+     "deployment": "podinfo",
+     "namespace": "demo"
+    },
+    "value": 0.006097779221638008
+   }
+  ]
+ }
+}
