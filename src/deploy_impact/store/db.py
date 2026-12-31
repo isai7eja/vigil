@@ -28,7 +28,10 @@ from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.engine import CursorResult, Dialect
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column, sessionmaker
+from sqlalchemy.sql import Select
 from sqlalchemy.types import TypeDecorator
+
+from deploy_impact.scope import Scope
 
 JSONType = JSON().with_variant(JSONB(), "postgresql")
 
@@ -89,6 +92,7 @@ class Job(Base):
     cluster: Mapped[str | None] = mapped_column(String(128), nullable=True)
     namespace: Mapped[str | None] = mapped_column(String(253), nullable=True)
     deployment: Mapped[str | None] = mapped_column(String(253), nullable=True)
+    app: Mapped[str | None] = mapped_column(String(253), nullable=True)  # scope app (decision 0013)
     argo_app: Mapped[str | None] = mapped_column(String(253), nullable=True)
     old_image: Mapped[str | None] = mapped_column(String(512), nullable=True)
     new_image: Mapped[str | None] = mapped_column(String(512), nullable=True)
@@ -106,6 +110,7 @@ class Job(Base):
     __table_args__ = (
         Index("ix_jobs_due", "next_run_at"),
         Index("ix_jobs_target", "namespace", "deployment"),
+        Index("ix_jobs_scope", "cluster", "namespace", "app"),
         # One active job per dedupe key (deploy: cluster/ns/deployment/new_image; report: name/fire time).
         Index(
             "ux_jobs_active_dedupe",
@@ -124,6 +129,7 @@ class Job(Base):
 class Event(Base):
     __tablename__ = "events"
     uid: Mapped[str] = mapped_column(String(200), primary_key=True)
+    cluster: Mapped[str | None] = mapped_column(String(128), nullable=True)
     namespace: Mapped[str] = mapped_column(String(253))
     kind: Mapped[str] = mapped_column(String(64))
     name: Mapped[str] = mapped_column(String(253))
@@ -137,6 +143,7 @@ class Event(Base):
     __table_args__ = (
         Index("ix_events_time", "last_seen"),
         Index("ix_events_target", "namespace", "deployment"),
+        Index("ix_events_scope", "cluster", "namespace", "deployment"),
     )
 
 
@@ -147,7 +154,35 @@ class KV(Base):
     updated_at: Mapped[datetime] = mapped_column(UTCDateTime(), default=utcnow, onupdate=utcnow)
 
 
+def _job_scope(q: Select[Job], scope: Scope) -> Select[Job]:
+    """Every domain query on jobs is scoped: cluster always, namespace/app when the scope has them."""
+    q = q.where(Job.cluster == scope.cluster)
+    if scope.namespace:
+        q = q.where(Job.namespace == scope.namespace)
+    if scope.app:
+        q = q.where(Job.app == scope.app)
+    return q
+
+
+def _event_scope(q: Select[Event], scope: Scope) -> Select[Event]:
+    """Events are per pod; their app is the owning Deployment (decision 0013)."""
+    q = q.where(Event.cluster == scope.cluster)
+    if scope.namespace:
+        q = q.where(Event.namespace == scope.namespace)
+    if scope.app:
+        q = q.where(Event.deployment == scope.app)
+    return q
+
+
+def _require_app(scope: Scope) -> None:
+    if not scope.app:
+        raise ValueError(f"scope {scope} must name an app for this query")
+
+
 class Store:
+    """Persistence. Domain methods take a `Scope`; `get`/`claim_due`/`save`/`list_jobs`/`count_jobs` and
+    pruning are operational (by id, or the worker queue) and deliberately cluster-wide."""
+
     def __init__(self, url: str, create: bool = False):
         self.engine = create_engine(url, pool_pre_ping=True, future=True)
         self.Session = sessionmaker(self.engine, expire_on_commit=False)
@@ -173,27 +208,18 @@ class Store:
                 return None
             return j
 
-    def active_jobs_for(self, namespace: str, deployment: str) -> list[Job]:
+    def active_jobs_for(self, scope: Scope) -> list[Job]:
+        """Active deploy reviews of one app."""
+        _require_app(scope)
         with self.Session() as s:
-            return list(
-                s.scalars(
-                    select(Job)
-                    .where(
-                        Job.type == "deploy_review", Job.namespace == namespace, Job.deployment == deployment
-                    )
-                    .where(Job.state.in_(DEPLOY_ACTIVE))
-                    .order_by(Job.created_at)
-                )
-            )
+            q = select(Job).where(Job.type == "deploy_review", Job.state.in_(DEPLOY_ACTIVE))
+            return list(s.scalars(_job_scope(q, scope).order_by(Job.created_at)))
 
-    def latest_deploy_job(self, namespace: str, deployment: str) -> Job | None:
+    def latest_deploy_job(self, scope: Scope) -> Job | None:
+        _require_app(scope)
         with self.Session() as s:
-            return s.scalars(
-                select(Job)
-                .where(Job.type == "deploy_review", Job.namespace == namespace, Job.deployment == deployment)
-                .order_by(Job.created_at.desc())
-                .limit(1)
-            ).first()
+            q = select(Job).where(Job.type == "deploy_review")
+            return s.scalars(_job_scope(q, scope).order_by(Job.created_at.desc()).limit(1)).first()
 
     def find_active(self, dedupe_key: str) -> Job | None:
         with self.Session() as s:
@@ -314,21 +340,13 @@ class Store:
                 r.message = e.get("message", r.message)
 
     def events_between(
-        self,
-        start: datetime,
-        end: datetime,
-        reasons: list[str],
-        namespace: str | None = None,
-        deployment: str | None = None,
+        self, scope: Scope, start: datetime, end: datetime, reasons: list[str]
     ) -> list[dict[str, Any]]:
         with self.Session() as s:
             q = select(Event).where(
                 Event.last_seen >= start, Event.first_seen <= end, Event.reason.in_(reasons)
             )
-            if namespace:
-                q = q.where(Event.namespace == namespace)
-            if deployment:
-                q = q.where(Event.deployment == deployment)
+            q = _event_scope(q, scope)
             return [
                 {
                     "namespace": e.namespace,
@@ -349,13 +367,12 @@ class Store:
 
     # ---------- report helpers (periodic.ReportStore) ----------
 
-    def deploy_verdicts_between(self, start: datetime, end: datetime) -> list[dict[str, Any]]:
+    def deploy_verdicts_between(self, scope: Scope, start: datetime, end: datetime) -> list[dict[str, Any]]:
         with self.Session() as s:
-            q = (
-                select(Job)
-                .where(Job.type == "deploy_review", Job.finished_at >= start, Job.finished_at <= end)
-                .order_by(Job.finished_at)
+            q = select(Job).where(
+                Job.type == "deploy_review", Job.finished_at >= start, Job.finished_at <= end
             )
+            q = _job_scope(q, scope).order_by(Job.finished_at)
             return [
                 {
                     "deployment": f"{j.namespace}/{j.deployment}",
@@ -368,8 +385,8 @@ class Store:
                 for j in s.scalars(q)
             ]
 
-    def current_version_since(self, namespace: str, deployment: str) -> datetime | None:
-        j = self.latest_deploy_job(namespace, deployment)
+    def current_version_since(self, scope: Scope) -> datetime | None:
+        j = self.latest_deploy_job(scope)
         if j and j.state != "rolled_back":
             return j.rollout_completed_at or j.sync_at or j.created_at
         return None

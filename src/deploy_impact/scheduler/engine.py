@@ -19,6 +19,7 @@ from deploy_impact.detector.review import Analyzer, DeployTarget
 from deploy_impact.metrics.source import MetricsSource
 from deploy_impact.publish.narrator import make_narrator
 from deploy_impact.publish.publishers import make_publishers, publish_all
+from deploy_impact.scope import Scope
 from deploy_impact.store.db import Job, Store, utcnow
 from deploy_impact.vcs.gitrefs import code_changes, sha_from_image
 
@@ -116,7 +117,7 @@ class Engine:
         # Rollback / supersede of active reviews for this deployment. Either way the new image gets its own
         # review (also after a rollback: it shows whether going back fixed things) — decision 0009.
         rolled_back = False
-        for j in self.store.active_jobs_for(namespace, deployment):
+        for j in self.store.active_jobs_for(Scope(cluster=cfg.cluster, namespace=namespace, app=deployment)):
             if j.new_image == new_image:
                 continue
             if j.old_image and j.old_image == new_image:
@@ -151,6 +152,7 @@ class Engine:
             cluster=cfg.cluster,
             namespace=namespace,
             deployment=deployment,
+            app=deployment,
             argo_app=argo_app,
             old_image=old_image,
             new_image=new_image,
@@ -368,11 +370,10 @@ class Engine:
         d["checkpoint"] = fmt_duration(nominal)
         d["job_id"] = job.id
         d["oom_events"] = self.store.events_between(
+            Scope(cluster=self.cfg.cluster, namespace=job.namespace, app=job.deployment),
             job.rollout_completed_at,
             now,
             ["OOMKilled", "OOMKilling", "Evicted", "BackOff"],
-            job.namespace,
-            job.deployment,
         )
         if any(e["reason"] in ("OOMKilled", "OOMKilling") for e in d["oom_events"]):
             for c in d["checks"]:

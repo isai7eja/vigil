@@ -77,8 +77,8 @@ def _ts(*vals: datetime | None) -> datetime:
 
 
 class EventCollector:
-    def __init__(self, store: Store, exclude_namespaces: list[str] | None = None):
-        self.store = store
+    def __init__(self, store: Store, cluster: str, exclude_namespaces: list[str] | None = None):
+        self.store, self.cluster = store, cluster
         self.exclude = set(exclude_namespaces or [])
         self.core = client.CoreV1Api()
         self.owners = OwnerResolver()
@@ -97,6 +97,7 @@ class EventCollector:
         first = _ts(ev.first_timestamp, ev.event_time, ev.metadata.creation_timestamp)
         last = _ts(ev.last_timestamp, ev.event_time, ev.first_timestamp, ev.metadata.creation_timestamp)
         self.store.upsert_event(
+            cluster=self.cluster,
             uid=ev.metadata.uid,
             namespace=ns,
             kind=ev.involved_object.kind or "",
@@ -126,6 +127,7 @@ class EventCollector:
             uid = f"pod-oom/{meta.uid}/{cs.name}/{cs.restart_count}"
             t = _ts(term.finished_at, term.started_at)
             self.store.upsert_event(
+                cluster=self.cluster,
                 uid=uid,
                 namespace=ns,
                 kind="Pod",

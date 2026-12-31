@@ -95,7 +95,8 @@ class DepMetrics:
 
 
 class FakeReportStore:
-    def deploy_verdicts_between(self, s, e):
+    def deploy_verdicts_between(self, scope, s, e):
+        assert scope.cluster
         return [
             {
                 "deployment": "demo/podinfo",
@@ -106,13 +107,14 @@ class FakeReportStore:
             }
         ]
 
-    def events_between(self, s, e, reasons):
+    def events_between(self, scope, s, e, reasons):
+        assert scope.cluster
         return [
             {"namespace": "demo", "deployment": "busy", "pod": "busy-1", "reason": "OOMKilled", "count": 1}
         ]
 
-    def current_version_since(self, ns, dep):
-        return datetime(2026, 12, 31, 11, 0, tzinfo=UTC) if dep == "busy" else None
+    def current_version_since(self, scope):
+        return datetime(2026, 12, 31, 11, 0, tzinfo=UTC) if scope.app == "busy" else None
 
 
 def test_periodic_report_sections(cfg):

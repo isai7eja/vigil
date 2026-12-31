@@ -9,6 +9,7 @@ from typing import Any, NotRequired, Protocol, TypedDict
 from deploy_impact.config import Config, fmt_duration, parse_duration
 from deploy_impact.metrics import queries as Q
 from deploy_impact.metrics.source import MetricsSource, Sample
+from deploy_impact.scope import Scope
 
 MIB = 2**20
 HOURS_PER_MONTH = 730
@@ -28,9 +29,13 @@ class _Ctx(TypedDict):
 
 
 class ReportStore(Protocol):
-    def deploy_verdicts_between(self, start: datetime, end: datetime) -> list[dict[str, Any]]: ...
-    def events_between(self, start: datetime, end: datetime, reasons: list[str]) -> list[dict[str, Any]]: ...
-    def current_version_since(self, namespace: str, deployment: str) -> datetime | None: ...
+    def deploy_verdicts_between(
+        self, scope: Scope, start: datetime, end: datetime
+    ) -> list[dict[str, Any]]: ...
+    def events_between(
+        self, scope: Scope, start: datetime, end: datetime, reasons: list[str]
+    ) -> list[dict[str, Any]]: ...
+    def current_version_since(self, scope: Scope) -> datetime | None: ...
 
 
 def _key(s: Sample) -> DepKey:
@@ -40,6 +45,9 @@ def _key(s: Sample) -> DepKey:
 class PeriodicReporter:
     def __init__(self, cfg: Config, metrics: MetricsSource, store: ReportStore | None):
         self.cfg, self.m, self.store = cfg, metrics, store
+        # Report rows are already limited to the report's namespaces by the PromQL selector; store lookups are
+        # cluster-scoped and only joined onto those rows.
+        self._cluster = Scope(cluster=cfg.cluster)
         self.step, self.rate_w = cfg.metrics.step, cfg.metrics.rate_window
 
     def _by_dep(self, promql: str, at: datetime) -> dict[DepKey, float]:
@@ -227,7 +235,9 @@ class PeriodicReporter:
         ooms: dict[str, int] = defaultdict(int)
         evictions: dict[str, int] = defaultdict(int)
         if self.store:
-            for e in self.store.events_between(ctx["start"], now, ["OOMKilling", "OOMKilled", "Evicted"]):
+            for e in self.store.events_between(
+                self._cluster, ctx["start"], now, ["OOMKilling", "OOMKilled", "Evicted"]
+            ):
                 key = f"{e['namespace']}/{e.get('deployment') or e['pod']}"
                 if e["reason"] == "Evicted":
                     evictions[key] += e.get("count", 1)
@@ -270,7 +280,9 @@ class PeriodicReporter:
         }
 
     def check_deploy_verdicts_summary(self, ctx: _Ctx) -> Section:
-        rows = self.store.deploy_verdicts_between(ctx["start"], ctx["now"]) if self.store else []
+        rows = (
+            self.store.deploy_verdicts_between(self._cluster, ctx["start"], ctx["now"]) if self.store else []
+        )
         return {
             "id": "deploy_verdicts_summary",
             "title": "Deploy reviews finished in this window",
@@ -341,7 +353,11 @@ class PeriodicReporter:
         too_new: list[str] = []
         for k in sorted(set(u["cpu_req"]) | set(u["mem_req"])):
             name = f"{k[0]}/{k[1]}"
-            since = self.store.current_version_since(*k) if self.store else None
+            since = (
+                self.store.current_version_since(Scope(cluster=self.cfg.cluster, namespace=k[0], app=k[1]))
+                if self.store
+                else None
+            )
             if since and since > ctx["start"]:
                 too_new.append(name)
                 continue

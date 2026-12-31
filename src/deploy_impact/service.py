@@ -201,7 +201,7 @@ def poller_loop(engine: Engine) -> None:
 def collector_run(engine: Engine) -> None:
     from deploy_impact.events.collector import EventCollector
 
-    c = EventCollector(engine.store, engine.cfg.exclude_namespaces)
+    c = EventCollector(engine.store, engine.cfg.cluster, engine.cfg.exclude_namespaces)
     threads = [
         threading.Thread(target=c.run_events, args=(STOP.is_set,), daemon=True, name="events"),
         threading.Thread(target=c.run_pods, args=(STOP.is_set,), daemon=True, name="pods"),
@@ -229,8 +229,12 @@ def api_run(engine: Engine) -> None:
     )
 
 
-def migrate() -> None:
-    """Apply Alembic migrations (idempotent). Called by every process at start; Postgres advisory lock serializes."""
+def migrate(cluster: str | None = None) -> None:
+    """Apply Alembic migrations (idempotent). Called by every process at start; Postgres advisory lock serializes.
+
+    Args:
+        cluster: this service's cluster name, used by migrations that backfill scope columns.
+    """
     from alembic import command
     from alembic.config import Config as AlembicConfig
 
@@ -240,13 +244,16 @@ def migrate() -> None:
     cfg.set_main_option(
         "sqlalchemy.url", os.environ.get("DATABASE_URL", "sqlite:///dev/.state/deploy-impact.db")
     )
+    if cluster:
+        cfg.set_main_option("deploy_impact.cluster", cluster)
     command.upgrade(cfg, "head")
 
 
 def run(process: str, config_path: str) -> int:
     signal.signal(signal.SIGTERM, _stop)
     signal.signal(signal.SIGINT, _stop)
-    migrate()
+    holder = ConfigHolder(config_path)
+    migrate(holder.get().cluster)
     holder, engine = build(config_path)
     if isinstance(engine.metrics, PrometheusSource):
         check_retention(holder, engine.metrics)
