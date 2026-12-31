@@ -22,7 +22,7 @@ spec:
         seccompProfile: { type: RuntimeDefault }
       containers:
         - name: inspector
-          image: deploy-impact:0.1.0-83553a9
+          image: deploy-impact:0.1.0-fc2e434
           imagePullPolicy: Never
           command: [python, -m, deploy_impact.inspector]
           env:

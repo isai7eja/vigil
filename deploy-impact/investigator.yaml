@@ -24,7 +24,7 @@ spec:
         seccompProfile: { type: RuntimeDefault }
       containers:
         - name: investigator
-          image: deploy-impact:0.1.0-83553a9
+          image: deploy-impact:0.1.0-fc2e434
           imagePullPolicy: Never
           args: [--config, /config/tasks.kind.yaml, investigate, --poll-s, "30"]
           envFrom: [{ secretRef: { name: deploy-impact-db } }]
