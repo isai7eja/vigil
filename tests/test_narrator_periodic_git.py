@@ -83,9 +83,9 @@ class DepMetrics:
             return [dep("demo", "podinfo", 1.0), dep("demo", "busy", 0.1)]
         if 'resource="memory"' in promql:
             return [dep("demo", "podinfo", 1024 * 2**20), dep("demo", "busy", 128 * 2**20)]
-        if "container_cpu_usage_seconds_total" in promql:
+        if "container_cpu_usage_seconds_total" in promql or "container_cpu:rate5m" in promql:
             return [dep("demo", "podinfo", 0.1), dep("demo", "busy", 0.09)]
-        if "container_memory_working_set_bytes" in promql:
+        if "container_memory_working_set" in promql:
             return [dep("demo", "podinfo", 100 * 2**20), dep("demo", "busy", 120 * 2**20)]
         if "restarts_total" in promql:
             return [dep("demo", "podinfo", 0.0), dep("demo", "busy", 3.0)]

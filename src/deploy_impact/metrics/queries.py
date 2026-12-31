@@ -8,8 +8,10 @@ the whole window [L] evaluated at the window end give window averages and includ
 from __future__ import annotations
 
 import re
+from dataclasses import dataclass
 
 CADVISOR = 'container!="", container!="POD"'
+RECORDED_RATE_WINDOW = "5m"  # the deploy_impact:* rules use rate(...[5m])
 
 
 def q(s: str) -> str:
@@ -60,12 +62,50 @@ def version_pods(namespace: str, deployment: str, image: str | None, window_s: i
     return f"max by (pod) (max_over_time(({base})[{window_s}s:{step}]))"
 
 
-def cpu_cores(ns: str, pods: str, window_s: int, step: str, rate_w: str) -> str:
+@dataclass(frozen=True)
+class Series:
+    """Source of per-container usage. `recorded` (default, Phase 7.7): the deploy_impact:* recording rules,
+    which already apply the Section 4 rules and keep `pod`/`container` labels, so exact-pod selection still
+    works. `raw`: cAdvisor directly (replaying fixtures recorded before the rules existed).
+    """
+
+    recorded: bool
+    rate_w: str = RECORDED_RATE_WINDOW
+
+    def cpu(self, sel: str) -> str:
+        """CPU cores per container (rate of the usage counter)."""
+        if self.recorded:
+            return f"deploy_impact:container_cpu:rate5m{{{sel}}}"
+        return f"rate(container_cpu_usage_seconds_total{{{sel}, {CADVISOR}}}[{self.rate_w}])"
+
+    def mem(self, sel: str) -> str:
+        """Working-set bytes per container."""
+        if self.recorded:
+            return f"deploy_impact:container_memory_working_set:bytes{{{sel}}}"
+        return f"container_memory_working_set_bytes{{{sel}, {CADVISOR}}}"
+
+    def throttled(self, sel: str) -> str:
+        if self.recorded:
+            return f"deploy_impact:container_cpu_cfs_throttled_periods:rate5m{{{sel}}}"
+        return f"rate(container_cpu_cfs_throttled_periods_total{{{sel}, {CADVISOR}}}[{self.rate_w}])"
+
+    def periods(self, sel: str) -> str:
+        if self.recorded:
+            return f"deploy_impact:container_cpu_cfs_periods:rate5m{{{sel}}}"
+        return f"rate(container_cpu_cfs_periods_total{{{sel}, {CADVISOR}}}[{self.rate_w}])"
+
+
+def series_for(recorded: bool, rate_w: str) -> Series:
+    return Series(recorded, RECORDED_RATE_WINDOW if recorded else rate_w)
+
+
+def _pods(ns: str, pods: str) -> str:
+    return f'namespace="{q(ns)}", pod=~"{pods}"'
+
+
+def cpu_cores(ns: str, pods: str, window_s: int, step: str, s: Series) -> str:
     """Average total CPU cores used by the pod set while it existed in the window."""
-    return (
-        f'avg_over_time((sum(rate(container_cpu_usage_seconds_total{{namespace="{q(ns)}", pod=~"{pods}", {CADVISOR}}}'
-        f"[{rate_w}])))[{window_s}s:{step}])"
-    )
+    return f"avg_over_time((sum({s.cpu(_pods(ns, pods))}))[{window_s}s:{step}])"
 
 
 def window_avg(expr: str, window_s: int, step: str) -> str:
@@ -78,53 +118,36 @@ def window_count(expr: str, window_s: int, step: str) -> str:
     return f"count_over_time(({expr})[{window_s}s:{step}])"
 
 
-def memory_per_pod_avg(ns: str, pods: str, window_s: int) -> str:
+def memory_per_pod_avg(ns: str, pods: str, window_s: int, s: Series) -> str:
     """Average working-set bytes per pod (all app containers summed) over the window."""
     return (
-        "avg(sum by (pod) (max by (pod, container) (avg_over_time("
-        f'container_memory_working_set_bytes{{namespace="{q(ns)}", pod=~"{pods}", {CADVISOR}}}[{window_s}s]))))'
+        f"avg(sum by (pod) (max by (pod, container) (avg_over_time({s.mem(_pods(ns, pods))}[{window_s}s]))))"
     )
 
 
-def memory_per_pod_quantile(ns: str, pods: str, window_s: int, step: str, quantile: float) -> str:
+def memory_per_pod_quantile(ns: str, pods: str, window_s: int, step: str, quantile: float, s: Series) -> str:
     return (
-        f"quantile_over_time({quantile}, (max(sum by (pod) ("
-        f'container_memory_working_set_bytes{{namespace="{q(ns)}", pod=~"{pods}", {CADVISOR}}})))'
-        f"[{window_s}s:{step}])"
+        f"quantile_over_time({quantile}, (max(sum by (pod) ({s.mem(_pods(ns, pods))})))[{window_s}s:{step}])"
     )
 
 
-def memory_per_pod_peak(ns: str, pods: str, window_s: int, step: str) -> str:
+def memory_per_pod_peak(ns: str, pods: str, window_s: int, step: str, s: Series) -> str:
+    return f"max_over_time((max(sum by (pod) ({s.mem(_pods(ns, pods))})))[{window_s}s:{step}])"
+
+
+def cpu_per_pod_quantile(ns: str, pods: str, window_s: int, step: str, s: Series, quantile: float) -> str:
     return (
-        "max_over_time((max(sum by (pod) ("
-        f'container_memory_working_set_bytes{{namespace="{q(ns)}", pod=~"{pods}", {CADVISOR}}})))'
-        f"[{window_s}s:{step}])"
+        f"quantile_over_time({quantile}, (max(sum by (pod) ({s.cpu(_pods(ns, pods))})))[{window_s}s:{step}])"
     )
 
 
-def cpu_per_pod_quantile(ns: str, pods: str, window_s: int, step: str, rate_w: str, quantile: float) -> str:
-    return (
-        f"quantile_over_time({quantile}, (max(sum by (pod) (rate("
-        f'container_cpu_usage_seconds_total{{namespace="{q(ns)}", pod=~"{pods}", {CADVISOR}}}[{rate_w}]))))'
-        f"[{window_s}s:{step}])"
-    )
+def cpu_per_pod_peak(ns: str, pods: str, window_s: int, step: str, s: Series) -> str:
+    return f"max_over_time((max(sum by (pod) ({s.cpu(_pods(ns, pods))})))[{window_s}s:{step}])"
 
 
-def cpu_per_pod_peak(ns: str, pods: str, window_s: int, step: str, rate_w: str) -> str:
-    return (
-        "max_over_time((max(sum by (pod) (rate("
-        f'container_cpu_usage_seconds_total{{namespace="{q(ns)}", pod=~"{pods}", {CADVISOR}}}[{rate_w}]))))'
-        f"[{window_s}s:{step}])"
-    )
-
-
-def throttling_ratio(ns: str, pods: str, window_s: int, step: str, rate_w: str) -> str:
-    sel = f'namespace="{q(ns)}", pod=~"{pods}", {CADVISOR}'
-    inner = (
-        f"sum(rate(container_cpu_cfs_throttled_periods_total{{{sel}}}[{rate_w}]))"
-        f" / sum(rate(container_cpu_cfs_periods_total{{{sel}}}[{rate_w}]))"
-    )
-    return window_avg(inner, window_s, step)
+def throttling_ratio(ns: str, pods: str, window_s: int, step: str, s: Series) -> str:
+    sel = _pods(ns, pods)
+    return window_avg(f"sum({s.throttled(sel)}) / sum({s.periods(sel)})", window_s, step)
 
 
 def restarts(ns: str, pods: str, window_s: int) -> str:
@@ -182,27 +205,23 @@ def by_deployment(inner_per_pod: str, ns_sel: str) -> str:
     )
 
 
-def dep_cpu_usage_avg(ns_sel: str, window_s: int, step: str, rate_w: str) -> str:
-    per_pod = (
-        f"sum by (namespace, pod) (rate(container_cpu_usage_seconds_total{{{ns_sel}, {CADVISOR}}}[{rate_w}]))"
-    )
+def dep_cpu_usage_avg(ns_sel: str, window_s: int, step: str, s: Series) -> str:
+    per_pod = f"sum by (namespace, pod) ({s.cpu(ns_sel)})"
     return f"avg_over_time(({by_deployment(per_pod, ns_sel)})[{window_s}s:{step}])"
 
 
-def dep_cpu_usage_quantile(ns_sel: str, window_s: int, step: str, rate_w: str, quantile: float) -> str:
-    per_pod = (
-        f"sum by (namespace, pod) (rate(container_cpu_usage_seconds_total{{{ns_sel}, {CADVISOR}}}[{rate_w}]))"
-    )
+def dep_cpu_usage_quantile(ns_sel: str, window_s: int, step: str, s: Series, quantile: float) -> str:
+    per_pod = f"sum by (namespace, pod) ({s.cpu(ns_sel)})"
     return f"quantile_over_time({quantile}, ({by_deployment(per_pod, ns_sel)})[{window_s}s:{step}])"
 
 
-def dep_mem_usage_avg(ns_sel: str, window_s: int, step: str) -> str:
-    per_pod = f"sum by (namespace, pod) (container_memory_working_set_bytes{{{ns_sel}, {CADVISOR}}})"
+def dep_mem_usage_avg(ns_sel: str, window_s: int, step: str, s: Series) -> str:
+    per_pod = f"sum by (namespace, pod) ({s.mem(ns_sel)})"
     return f"avg_over_time(({by_deployment(per_pod, ns_sel)})[{window_s}s:{step}])"
 
 
-def dep_mem_usage_quantile(ns_sel: str, window_s: int, step: str, quantile: float) -> str:
-    per_pod = f"sum by (namespace, pod) (container_memory_working_set_bytes{{{ns_sel}, {CADVISOR}}})"
+def dep_mem_usage_quantile(ns_sel: str, window_s: int, step: str, quantile: float, s: Series) -> str:
+    per_pod = f"sum by (namespace, pod) ({s.mem(ns_sel)})"
     return f"quantile_over_time({quantile}, ({by_deployment(per_pod, ns_sel)})[{window_s}s:{step}])"
 
 
@@ -289,3 +308,37 @@ def rec_pvc_days_until_full(ns_sel: str) -> str:
         f" / (max by ({key}) (deriv(kubelet_volume_stats_used_bytes{{{ns_sel}}}[{PVC_FORECAST_FIT_S}s])) > 0)"
         " / 86400"
     )
+
+
+# ---------- recording-rule equivalence (Phase 7.7) ----------
+# Each pair: (raw expression applying the Section 4 rules directly, recorded deploy_impact:* expression),
+# one series per (namespace, deployment). `deploy-impact verify-rules` evaluates both at the instant of the
+# last rule evaluation (RULE_EVAL_TIME), where they must agree within 1%.
+
+RULE_EVAL_TIME = "max(timestamp(deploy_impact:deployment_memory:sum))"
+
+
+def rule_equivalence(ns_sel: str, rate_w: str = "5m") -> dict[str, tuple[str, str]]:
+    def rec(series: str, extra: str = "") -> str:
+        return f"sum by (namespace, deployment) ({series}{{{ns_sel}{extra}}})"
+
+    cpu = (
+        f"sum by (namespace, pod) (rate(container_cpu_usage_seconds_total{{{ns_sel}, {CADVISOR}}}[{rate_w}]))"
+    )
+    mem = f"sum by (namespace, pod) (container_memory_working_set_bytes{{{ns_sel}, {CADVISOR}}})"
+
+    def req(r: str) -> str:
+        return f'sum by (namespace, pod) (kube_pod_container_resource_requests{{{ns_sel}, resource="{r}"}})'
+
+    return {
+        "cpu_cores": (by_deployment(cpu, ns_sel), rec("deploy_impact:deployment_cpu:sum")),
+        "memory_bytes": (by_deployment(mem, ns_sel), rec("deploy_impact:deployment_memory:sum")),
+        "cpu_requests": (
+            by_deployment(req("cpu"), ns_sel),
+            rec("deploy_impact:deployment_resource_requests:sum", ', resource="cpu"'),
+        ),
+        "memory_requests": (
+            by_deployment(req("memory"), ns_sel),
+            rec("deploy_impact:deployment_resource_requests:sum", ', resource="memory"'),
+        ),
+    }

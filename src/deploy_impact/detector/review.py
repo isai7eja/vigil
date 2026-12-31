@@ -115,6 +115,7 @@ class Analyzer:
         self.step = cfg.metrics.step
         self.step_s = parse_duration(cfg.metrics.step)
         self.rate_w = cfg.metrics.rate_window
+        self.series = Q.series_for(cfg.metrics.series == "recorded", self.rate_w)
 
     # ---------- primitives ----------
 
@@ -160,14 +161,14 @@ class Analyzer:
             w.error_rate_pct = 100.0 * (err or 0.0) / w.rps
         lat = self._val(Q.window_avg(traffic(prof.latency_p95), window_s, self.step), end)
         w.latency_p95_ms = None if lat is None else lat * 1000
-        w.cpu_cores = self._val(Q.cpu_cores(ns, pr, window_s, self.step, self.rate_w), end)
+        w.cpu_cores = self._val(Q.cpu_cores(ns, pr, window_s, self.step, self.series), end)
         if w.cpu_cores is not None and w.rps:
             w.cpu_ms_per_request = 1000.0 * w.cpu_cores / w.rps
-        mem = self._val(Q.memory_per_pod_avg(ns, pr, window_s), end)
+        mem = self._val(Q.memory_per_pod_avg(ns, pr, window_s, self.series), end)
         w.memory_per_pod_mib = None if mem is None else mem / 2**20
         if w.memory_per_pod_mib is not None and w.rps:
             w.memory_mib_per_rps = w.memory_per_pod_mib * len(w.pods) / w.rps
-        thr = self._val(Q.throttling_ratio(ns, pr, window_s, self.step, self.rate_w), end)
+        thr = self._val(Q.throttling_ratio(ns, pr, window_s, self.step, self.series), end)
         w.throttling_pct = None if thr is None else 100.0 * thr
         w.restarts = self._val(Q.restarts(ns, pr, window_s), end)
         w.oom_kills = int(self._val(Q.oom_terminations(ns, pr, window_s, self.step), end) or 0)
@@ -336,16 +337,16 @@ class Analyzer:
             (
                 "cpu",
                 "cores",
-                Q.cpu_per_pod_quantile(ns, pr, window_s, self.step, self.rate_w, rs.request_quantile),
-                Q.cpu_per_pod_peak(ns, pr, window_s, self.step, self.rate_w),
+                Q.cpu_per_pod_quantile(ns, pr, window_s, self.step, self.series, rs.request_quantile),
+                Q.cpu_per_pod_peak(ns, pr, window_s, self.step, self.series),
                 1.0,
                 cost.usd_per_vcpu_hour,
             ),
             (
                 "memory",
                 "MiB",
-                Q.memory_per_pod_quantile(ns, pr, window_s, self.step, rs.request_quantile),
-                Q.memory_per_pod_peak(ns, pr, window_s, self.step),
+                Q.memory_per_pod_quantile(ns, pr, window_s, self.step, rs.request_quantile, self.series),
+                Q.memory_per_pod_peak(ns, pr, window_s, self.step, self.series),
                 2**20,
                 cost.usd_per_gb_hour,
             ),

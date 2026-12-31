@@ -203,6 +203,40 @@ def cmd_scan(args: argparse.Namespace) -> int:
     return 0
 
 
+def cmd_verify_rules(args: argparse.Namespace) -> int:
+    """Recorded deploy_impact:* series vs the raw queries they replace; exit 1 if any differ by > tolerance."""
+    from deploy_impact.metrics import queries as Q
+
+    cfg = load_config(args.config)
+    m = _metrics(cfg, args)
+    asked = _parse_time(args.at)
+    evals = m.query(Q.RULE_EVAL_TIME, asked)
+    if not evals:
+        print("no deploy_impact:* series yet (rules not loaded?)", file=sys.stderr)
+        return 1
+    now = datetime.fromtimestamp(evals[0].value, UTC)  # instant of the last rule evaluation
+    sel = Q.ns_selector(args.namespace or ["*"], [] if args.namespace else cfg.exclude_namespaces)
+    rows, worst = [], 0.0
+    for name, (raw_q, rec_q) in Q.rule_equivalence(sel).items():
+        raw = {(s.labels.get("namespace"), s.labels.get("deployment")): s.value for s in m.query(raw_q, now)}
+        rec = {(s.labels.get("namespace"), s.labels.get("deployment")): s.value for s in m.query(rec_q, now)}
+        for key in sorted(set(raw) | set(rec), key=str):
+            a, b = raw.get(key), rec.get(key)
+            diff = (
+                None
+                if a is None or b is None
+                else (0.0 if a == b == 0 else 100 * abs(a - b) / max(abs(a), abs(b)))
+            )
+            worst = max(worst, 100.0 if diff is None else diff)
+            rows.append(
+                {"check": name, "deployment": f"{key[0]}/{key[1]}", "raw": a, "recorded": b, "diff_pct": diff}
+            )
+    ok = worst <= args.tolerance_pct
+    out = {"ok": ok, "evaluated_at": now.isoformat(), "worst_diff_pct": round(worst, 3), "rows": rows}
+    print(json.dumps(out, indent=1))
+    return 0 if ok else 1
+
+
 def cmd_serve(args: argparse.Namespace) -> int:
     from deploy_impact import service
 
@@ -265,6 +299,15 @@ def main(argv: list[str] | None = None) -> int:
     sc.add_argument("--fixture")
     sc.add_argument("--record")
     sc.set_defaults(fn=cmd_scan)
+
+    vr = sub.add_parser("verify-rules", help="recorded deploy_impact:* series vs raw queries (Phase 7.7)")
+    vr.add_argument("--namespace", action="append")
+    vr.add_argument("--at")
+    vr.add_argument("--tolerance-pct", type=float, default=1.0)
+    vr.add_argument("--prometheus")
+    vr.add_argument("--fixture")
+    vr.add_argument("--record")
+    vr.set_defaults(fn=cmd_verify_rules)
 
     s = sub.add_parser("serve", help="run a service process")
     s.add_argument("process", choices=["api", "scheduler", "worker", "collector", "poller", "scan", "all"])

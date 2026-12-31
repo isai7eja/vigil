@@ -43,6 +43,7 @@ def test_recorded(name, old, new, started, completed, window, verdict):
     from deploy_impact.config import load_config
 
     cfg = load_config(Path(__file__).parents[1] / "config" / "tasks.yaml")  # real config incl. demo override
+    cfg.metrics.series = "raw"  # these fixtures were recorded before the deploy_impact:* rules existed
     path = F / f"{name}.json"
     if not path.exists():
         pytest.skip(f"fixture {name} not recorded")
@@ -52,3 +53,32 @@ def test_recorded(name, old, new, started, completed, window, verdict):
     assert a.verdict == verdict, [(c.name, c.status, c.change) for c in a.checks]
     if verdict == "regression":
         assert {c.name for c in a.checks if c.status == "regression"} >= {"memory_per_request"}
+
+
+def test_recorded_rules_match_raw_queries_on_kind_fixture(capsys):
+    """Phase 7.7: every deploy_impact:* series equals the raw Section 4 query within 1% (recorded on kind)."""
+    import json
+
+    from deploy_impact.cli import main
+
+    at = (F / "rules_kind.at").read_text().strip()
+    ns = [
+        "--namespace",
+        "demo",
+        "--namespace",
+        "deploy-impact",
+        "--namespace",
+        "monitoring",
+        "--namespace",
+        "argocd",
+    ]
+    rc = main(["verify-rules", "--fixture", str(F / "rules_kind.json"), "--at", at, *ns])
+    out = json.loads(capsys.readouterr().out)
+    assert rc == 0 and out["ok"] and out["worst_diff_pct"] <= 1.0
+    assert {r["check"] for r in out["rows"]} == {
+        "cpu_cores",
+        "memory_bytes",
+        "cpu_requests",
+        "memory_requests",
+    }
+    assert len({r["deployment"] for r in out["rows"]}) >= 5

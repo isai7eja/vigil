@@ -51,6 +51,7 @@ class PeriodicReporter:
         # cluster-scoped and only joined onto those rows.
         self._cluster = Scope(cluster=cfg.cluster)
         self.step, self.rate_w = cfg.metrics.step, cfg.metrics.rate_window
+        self.series = Q.series_for(cfg.metrics.series == "recorded", self.rate_w)
 
     def _by_dep(self, promql: str, at: datetime) -> dict[DepKey, float]:
         return {_key(s): s.value for s in self.m.query(promql, at)}
@@ -112,10 +113,10 @@ class PeriodicReporter:
     def _usage_for(self, sel: str, w: int, now: datetime) -> Usage:
         q = self.cfg.right_sizing.request_quantile
         u: Usage = {
-            "cpu_avg": self._by_dep(Q.dep_cpu_usage_avg(sel, w, self.step, self.rate_w), now),
-            "cpu_p95": self._by_dep(Q.dep_cpu_usage_quantile(sel, w, self.step, self.rate_w, q), now),
-            "mem_avg": self._by_dep(Q.dep_mem_usage_avg(sel, w, self.step), now),
-            "mem_p95": self._by_dep(Q.dep_mem_usage_quantile(sel, w, self.step, q), now),
+            "cpu_avg": self._by_dep(Q.dep_cpu_usage_avg(sel, w, self.step, self.series), now),
+            "cpu_p95": self._by_dep(Q.dep_cpu_usage_quantile(sel, w, self.step, self.series, q), now),
+            "mem_avg": self._by_dep(Q.dep_mem_usage_avg(sel, w, self.step, self.series), now),
+            "mem_p95": self._by_dep(Q.dep_mem_usage_quantile(sel, w, self.step, q, self.series), now),
             "cpu_req": self._by_dep(Q.dep_requests(sel, "cpu", w, self.step), now),
             "mem_req": self._by_dep(Q.dep_requests(sel, "memory", w, self.step), now),
         }
@@ -162,8 +163,8 @@ class PeriodicReporter:
         prev = now - timedelta(seconds=w)
         cur_cpu = self._usage(ctx)["cpu_avg"]
         cur_mem = self._usage(ctx)["mem_avg"]
-        prev_cpu = self._by_dep(Q.dep_cpu_usage_avg(sel, w, self.step, self.rate_w), prev)
-        prev_mem = self._by_dep(Q.dep_mem_usage_avg(sel, w, self.step), prev)
+        prev_cpu = self._by_dep(Q.dep_cpu_usage_avg(sel, w, self.step, self.series), prev)
+        prev_mem = self._by_dep(Q.dep_mem_usage_avg(sel, w, self.step, self.series), prev)
         rows: list[Row] = []
         for k in sorted(set(cur_cpu) | set(cur_mem)):
 

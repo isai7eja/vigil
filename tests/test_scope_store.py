@@ -136,12 +136,17 @@ def test_every_promql_selector_is_namespace_scoped():
         params = inspect.signature(fn).parameters
         if fn.__module__ != Q.__name__ or not {"ns", "ns_sel", "namespace"} & set(params):
             continue
-        if name in ("by_deployment", "_rec_avg"):  # helpers; covered through their callers
+        if name.startswith("_") or name == "by_deployment":  # helpers; covered through their callers
             continue
-        promql = fn(**{p: args[p] for p in params if p in args})
-        selectors = re.findall(r"\{[^{}]*\}", promql)
-        assert selectors, name
-        for sel in selectors:
-            assert "scopens" in sel, f"{name}: unscoped selector {sel}"
+        for series in (Q.series_for(True, "5m"), Q.series_for(False, "5m")):
+            promql = fn(
+                **{p: args[p] for p in params if p in args} | ({"s": series} if "s" in params else {})
+            )
+            if isinstance(promql, dict):  # rule_equivalence: {name: (raw, recorded)}
+                promql = " ".join(x for pair in promql.values() for x in pair)
+            selectors = re.findall(r"\{[^{}]*\}", promql)
+            assert selectors, name
+            for sel in selectors:
+                assert "scopens" in sel, f"{name}: unscoped selector {sel}"
         checked += 1
     assert checked >= 25

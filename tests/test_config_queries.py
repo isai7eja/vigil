@@ -54,18 +54,21 @@ def test_durations():
         parse_duration("1y")
 
 
-ALL = [
-    Q.version_pods("ns", "dep", "demo/x:v1.0.0-abc1234", 600, "1m"),
-    Q.cpu_cores("ns", Q.pods_regex(["a-1"]), 600, "1m", "5m"),
-    Q.memory_per_pod_avg("ns", Q.pods_regex(["a-1"]), 600),
-    Q.memory_per_pod_quantile("ns", "^(a)$", 600, "1m", 0.95),
-    Q.memory_per_pod_peak("ns", "^(a)$", 600, "1m"),
-    Q.cpu_per_pod_quantile("ns", "^(a)$", 600, "1m", "5m", 0.95),
-    Q.cpu_per_pod_peak("ns", "^(a)$", 600, "1m", "5m"),
-    Q.throttling_ratio("ns", "^(a)$", 600, "1m", "5m"),
-    Q.dep_cpu_usage_avg('namespace!=""', 600, "1m", "5m"),
-    Q.dep_mem_usage_avg('namespace!=""', 600, "1m"),
-    Q.dep_mem_usage_quantile('namespace!=""', 600, "1m", 0.95),
+ALL = [Q.version_pods("ns", "dep", "demo/x:v1.0.0-abc1234", 600, "1m")] + [
+    q
+    for s in (Q.series_for(False, "5m"), Q.series_for(True, "5m"))
+    for q in (
+        Q.cpu_cores("ns", Q.pods_regex(["a-1"]), 600, "1m", s),
+        Q.memory_per_pod_avg("ns", Q.pods_regex(["a-1"]), 600, s),
+        Q.memory_per_pod_quantile("ns", "^(a)$", 600, "1m", 0.95, s),
+        Q.memory_per_pod_peak("ns", "^(a)$", 600, "1m", s),
+        Q.cpu_per_pod_quantile("ns", "^(a)$", 600, "1m", s, 0.95),
+        Q.cpu_per_pod_peak("ns", "^(a)$", 600, "1m", s),
+        Q.throttling_ratio("ns", "^(a)$", 600, "1m", s),
+        Q.dep_cpu_usage_avg('namespace!=""', 600, "1m", s),
+        Q.dep_mem_usage_avg('namespace!=""', 600, "1m", s),
+        Q.dep_mem_usage_quantile('namespace!=""', 600, "1m", 0.95, s),
+    )
 ]
 
 

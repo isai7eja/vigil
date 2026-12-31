@@ -59,9 +59,10 @@ class Strict(BaseModel):
 
 class MetricsCfg(Strict):
     url: str
-    rate_window: str = "5m"
+    rate_window: str = "5m"  # raw series only; recorded series are fixed at 5m by the rules
     step: str = "1m"
     timeout_s: float = 30.0
+    series: Literal["recorded", "raw"] = "recorded"  # Phase 7.7: deploy_impact:* recording rules
 
 
 class TrafficProfile(Strict):
