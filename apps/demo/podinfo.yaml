@@ -18,7 +18,7 @@ spec:
     spec:
       containers:
         - name: podinfo
-          image: demo/podinfo:v4.0.0-68c0122
+          image: demo/podinfo:v4.1.0-006085f
           imagePullPolicy: Never
           ports:
             - { name: http, containerPort: 9898 }
