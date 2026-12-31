@@ -9,11 +9,11 @@ import logging
 import os
 import re
 import subprocess
-from typing import Protocol
+from typing import Any, Protocol
 
 import httpx
 
-from .config import Config
+from deploy_impact.config import Config
 
 log = logging.getLogger(__name__)
 PR_RE = re.compile(r"(?:Merge pull request #|\(#)(\d+)\)?")
@@ -64,7 +64,7 @@ def oci_revision(image: str | None) -> str | None:
 
 
 class GitProvider(Protocol):
-    def compare(self, old_sha: str, new_sha: str) -> dict: ...
+    def compare(self, old_sha: str, new_sha: str) -> dict[str, Any]: ...
 
 
 class LocalGitProvider:
@@ -78,7 +78,7 @@ class LocalGitProvider:
             ["git", "-C", self.path, *args], capture_output=True, text=True, check=True, timeout=20
         ).stdout
 
-    def compare(self, old_sha: str, new_sha: str) -> dict:
+    def compare(self, old_sha: str, new_sha: str) -> dict[str, Any]:
         log_out = self._git("log", "--format=%H%x1f%s%x1f%an", f"{old_sha}..{new_sha}")
         commits = [
             dict(zip(("sha", "title", "author"), line.split("\x1f"), strict=False))
@@ -97,7 +97,7 @@ class GitHubProvider:
         self.api = api.rstrip("/")
         self.token = token or os.environ.get("GITHUB_TOKEN", "")
 
-    def compare(self, old_sha: str, new_sha: str) -> dict:
+    def compare(self, old_sha: str, new_sha: str) -> dict[str, Any]:
         h = {"Accept": "application/vnd.github+json"}
         if self.token:
             h["Authorization"] = f"Bearer {self.token}"
@@ -141,9 +141,9 @@ def make_provider(cfg: Config) -> GitProvider | None:
     return None
 
 
-def code_changes(cfg: Config, old_image: str | None, new_image: str | None) -> dict:
+def code_changes(cfg: Config, old_image: str | None, new_image: str | None) -> dict[str, Any]:
     old_sha, new_sha = sha_from_image(cfg, old_image), sha_from_image(cfg, new_image)
-    out: dict = {
+    out: dict[str, Any] = {
         "old_sha": old_sha,
         "new_sha": new_sha,
         "range": None,

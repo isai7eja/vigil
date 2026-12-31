@@ -3,8 +3,8 @@ import time
 
 import pytest
 
-from deploy_impact import queries as Q
 from deploy_impact.config import ConfigError, ConfigHolder, load_config, parse_duration
+from deploy_impact.metrics import queries as Q
 from tests.conftest import ROOT
 
 

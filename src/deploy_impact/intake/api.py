@@ -5,11 +5,12 @@ from __future__ import annotations
 import logging
 import os
 from datetime import datetime
+from typing import Any
 
 from fastapi import FastAPI, Header, HTTPException
 from pydantic import BaseModel
 
-from .engine import Engine
+from deploy_impact.scheduler.engine import Engine
 
 log = logging.getLogger(__name__)
 
@@ -52,16 +53,16 @@ def make_app(engine: Engine) -> FastAPI:
     app = FastAPI(title="deploy-impact intake")
 
     @app.get("/healthz")
-    def healthz():
+    def healthz() -> dict[str, bool]:
         return {"ok": True}
 
     @app.get("/readyz")
-    def readyz():
+    def readyz() -> dict[str, bool]:
         engine.store.count_jobs()
         return {"ok": True}
 
     @app.post("/deploys")
-    def post_deploy(d: DeployIn, authorization: str | None = Header(default=None)):
+    def post_deploy(d: DeployIn, authorization: str | None = Header(default=None)) -> dict[str, str | None]:
         _check_token(authorization)
         action, job = engine.deploy_event(
             d.namespace,
@@ -75,9 +76,11 @@ def make_app(engine: Engine) -> FastAPI:
         return {"action": action, "job_id": job.id if job else None}
 
     @app.post("/webhooks/argocd")
-    def argo_webhook(w: ArgoWebhookIn, authorization: str | None = Header(default=None)):
+    def argo_webhook(
+        w: ArgoWebhookIn, authorization: str | None = Header(default=None)
+    ) -> dict[str, list[dict[str, str | None]]]:
         _check_token(authorization)
-        out = []
+        out: list[dict[str, str | None]] = []
         for r in w.resources:
             if r.kind != "Deployment":
                 continue
@@ -98,18 +101,18 @@ def make_app(engine: Engine) -> FastAPI:
         return {"results": out}
 
     @app.get("/jobs")
-    def list_jobs(limit: int = 50, type: str | None = None):
+    def list_jobs(limit: int = 50, type: str | None = None) -> list[dict[str, Any]]:
         return [j.as_dict() for j in engine.store.list_jobs(limit, type)]
 
     @app.get("/jobs/{job_id}")
-    def get_job(job_id: str):
+    def get_job(job_id: str) -> dict[str, Any]:
         j = engine.store.get(job_id)
         if not j:
             raise HTTPException(404)
         return j.as_dict()
 
     @app.post("/reports/{name}/run")
-    def run_report(name: str, authorization: str | None = Header(default=None)):
+    def run_report(name: str, authorization: str | None = Header(default=None)) -> dict[str, str | None]:
         _check_token(authorization)
         try:
             j = engine.enqueue_report_now(name)

@@ -14,7 +14,7 @@ import re
 import subprocess
 import tempfile
 from pathlib import Path
-from typing import Protocol
+from typing import Any, Protocol
 
 log = logging.getLogger(__name__)
 PROMPT_FILE = Path(os.environ.get("NARRATOR_PROMPT_FILE", "config/narrator_prompt.md")).resolve()
@@ -29,7 +29,7 @@ VERDICT_TEXT = {
 
 
 class Narrator(Protocol):
-    def narrate(self, analysis: dict, focus: str | None = None) -> str: ...
+    def narrate(self, analysis: dict[str, Any], focus: str | None = None) -> str: ...
 
 
 def _fmt(v: float | None, unit: str = "") -> str:
@@ -39,7 +39,7 @@ def _fmt(v: float | None, unit: str = "") -> str:
     return f"{s}{(' ' + unit) if unit else ''}"
 
 
-def _change(c: dict) -> str:
+def _change(c: dict[str, Any]) -> str:
     if c["change"] is None:
         return "n/a"
     sign = "+" if c["change"] > 0 else ""
@@ -48,12 +48,12 @@ def _change(c: dict) -> str:
 
 
 class TemplateNarrator:
-    def narrate(self, analysis: dict, focus: str | None = None) -> str:
+    def narrate(self, analysis: dict[str, Any], focus: str | None = None) -> str:
         if analysis.get("kind") == "periodic_report":
             return self._periodic(analysis)
         return self._deploy(analysis)
 
-    def _deploy(self, a: dict) -> str:
+    def _deploy(self, a: dict[str, Any]) -> str:
         t = a["target"]
         lines = [
             f"## {t['namespace']}/{t['deployment']} — {VERDICT_TEXT.get(a['verdict'], a['verdict'])}",
@@ -126,7 +126,7 @@ class TemplateNarrator:
             lines.append(f"\n> {n}")
         return "\n".join(lines) + "\n"
 
-    def _periodic(self, r: dict) -> str:
+    def _periodic(self, r: dict[str, Any]) -> str:
         lines = [
             f"# {r['name']} — {r['scope_text']} — window {r['window']}",
             f"_generated {r['generated_at']}_",
@@ -163,7 +163,7 @@ class TemplateNarrator:
 # ---------- LLM narrators (optional) ----------
 
 
-def build_narration_input(analysis: dict, focus: str | None = None) -> str:
+def build_narration_input(analysis: dict[str, Any], focus: str | None = None) -> str:
     """Single user message shared by every LLM narrator, so prompt, input and tests are identical."""
     msg = "Analyzer output (JSON). Write the report from these numbers only.\n\n"
     msg += json.dumps(analysis, indent=1, sort_keys=True, default=str)
@@ -175,7 +175,7 @@ def build_narration_input(analysis: dict, focus: str | None = None) -> str:
 NUM_RE = re.compile(r"(?<![\w.])[-+]?\d[\d,]*(?:\.\d+)?")
 
 
-def _numbers(obj) -> set[float]:
+def _numbers(obj: object) -> set[float]:
     out: set[float] = set()
     if isinstance(obj, dict):
         for k, v in obj.items():
@@ -194,7 +194,7 @@ def _numbers(obj) -> set[float]:
     return out
 
 
-def untraceable_numbers(text: str, analysis: dict) -> list[str]:
+def untraceable_numbers(text: str, analysis: dict[str, Any]) -> list[str]:
     """Numbers in `text` that do not appear in the analysis (allowing display rounding)."""
     known = _numbers(analysis)
     bad = []
@@ -216,7 +216,7 @@ class _LLMNarrator:
     def _call(self, system_prompt: str, user_msg: str) -> str:  # pragma: no cover - overridden
         raise NotImplementedError
 
-    def narrate(self, analysis: dict, focus: str | None = None) -> str:
+    def narrate(self, analysis: dict[str, Any], focus: str | None = None) -> str:
         try:
             text = self._call(PROMPT_FILE.read_text(), build_narration_input(analysis, focus))
             bad = untraceable_numbers(text, analysis)
@@ -262,7 +262,10 @@ class ClaudeCodeNarrator(_LLMNarrator):
         out = json.loads(p.stdout)
         if out.get("is_error") or out.get("subtype", "success") != "success":
             raise RuntimeError(f"claude error result: {str(out)[:300]}")
-        return out["result"]
+        result = out["result"]
+        if not isinstance(result, str):
+            raise RuntimeError(f"claude result is not text: {str(out)[:300]}")
+        return result
 
 
 class ApiNarrator(_LLMNarrator):

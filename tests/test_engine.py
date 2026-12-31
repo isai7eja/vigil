@@ -1,8 +1,8 @@
 import threading
 from datetime import timedelta
 
-from deploy_impact.engine import Engine
-from deploy_impact.store import LEASE, Store
+from deploy_impact.scheduler.engine import Engine
+from deploy_impact.store.db import LEASE, Store
 from tests.conftest import FakeMetrics, T
 from tests.test_analyzer import NEW, OLD, vals
 

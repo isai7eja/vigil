@@ -7,10 +7,11 @@ from __future__ import annotations
 
 from dataclasses import asdict, dataclass, field
 from datetime import datetime, timedelta
+from typing import Any
 
-from . import queries as Q
-from .config import Config, parse_duration
-from .metrics import MetricsSource, scalar
+from deploy_impact.config import Config, parse_duration
+from deploy_impact.metrics import queries as Q
+from deploy_impact.metrics.source import MetricsSource, scalar
 
 LAST_WEEK = timedelta(days=7)
 MIN_WINDOW_S = 120  # below 4 scrapes at 30s nothing is trustworthy
@@ -85,7 +86,7 @@ class RightSizing:
 
 @dataclass
 class DeployAnalysis:
-    target: dict
+    target: dict[str, str | None]
     checkpoint: str
     evaluated_at: str
     window_s: int
@@ -95,11 +96,11 @@ class DeployAnalysis:
     windows: dict[str, WindowStats]
     checks: list[CheckResult]
     right_sizing: list[RightSizing] = field(default_factory=list)
-    oom_events: list[dict] = field(default_factory=list)
+    oom_events: list[dict[str, Any]] = field(default_factory=list)
     notes: list[str] = field(default_factory=list)
-    code_changes: dict | None = None
+    code_changes: dict[str, Any] | None = None
 
-    def to_dict(self) -> dict:
+    def to_dict(self) -> dict[str, Any]:
         return asdict(self)
 
 

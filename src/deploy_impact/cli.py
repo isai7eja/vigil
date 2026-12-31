@@ -7,14 +7,19 @@ import json
 import logging
 import os
 import sys
+from collections.abc import Callable
 from datetime import UTC, datetime
 from pathlib import Path
+from typing import TYPE_CHECKING, Any
 
-from .config import ConfigError, load_config, parse_duration
+from deploy_impact.config import Config, ConfigError, load_config, parse_duration
+
+if TYPE_CHECKING:
+    from deploy_impact.metrics.source import MetricsSource
 
 
-def _metrics(cfg, args):
-    from .metrics import FixtureSource, PrometheusSource, RecordingSource
+def _metrics(cfg: Config, args: argparse.Namespace) -> MetricsSource:
+    from deploy_impact.metrics.source import FixtureSource, PrometheusSource, RecordingSource
 
     if getattr(args, "fixture", None):
         return FixtureSource(Path(args.fixture))
@@ -32,10 +37,10 @@ def _parse_time(s: str | None) -> datetime:
     return datetime.fromisoformat(s.replace("Z", "+00:00"))
 
 
-def cmd_check(args) -> int:
-    from .analyzer import Analyzer, DeployTarget
-    from .gitrefs import code_changes
-    from .narrator import make_narrator
+def cmd_check(args: argparse.Namespace) -> int:
+    from deploy_impact.detector.review import Analyzer, DeployTarget
+    from deploy_impact.publish.narrator import make_narrator
+    from deploy_impact.vcs.gitrefs import code_changes
 
     cfg = load_config(args.config)
     ns, dep = args.deployment.split("/", 1)
@@ -50,7 +55,7 @@ def cmd_check(args) -> int:
             _parse_time(args.completed_at),
         )
     else:
-        from .k8s import load_kube, rollout_info
+        from deploy_impact.cluster.k8s import load_kube, rollout_info
 
         load_kube()
         ri = rollout_info(ns, dep)
@@ -72,9 +77,9 @@ def cmd_check(args) -> int:
     return 0
 
 
-def cmd_report(args) -> int:
-    from .narrator import make_narrator
-    from .periodic import PeriodicReporter
+def cmd_report(args: argparse.Namespace) -> int:
+    from deploy_impact.checks.periodic import PeriodicReporter
+    from deploy_impact.publish.narrator import make_narrator
 
     cfg = load_config(args.config)
     rep_cfg = cfg.report(args.name) if args.name else None
@@ -93,13 +98,13 @@ def cmd_report(args) -> int:
     return 0
 
 
-def cmd_noise(args) -> int:
+def cmd_noise(args: argparse.Namespace) -> int:
     """Phase 4 noise baseline: split the last N hours into slices, compute per-slice metrics for an unchanged
     deployment, print mean / std-dev and the threshold rule max(3 × std-dev%, floor)."""
     import statistics
     from datetime import timedelta
 
-    from .analyzer import Analyzer, DeployTarget
+    from deploy_impact.detector.review import Analyzer, DeployTarget
 
     cfg = load_config(args.config)
     ns, dep = args.deployment.split("/", 1)
@@ -108,7 +113,7 @@ def cmd_noise(args) -> int:
     slice_s = parse_duration(args.slice)
     n = int(parse_duration(args.span) / slice_s)
     t = DeployTarget(ns, dep, None, "", end, end)
-    rows = []
+    rows: list[dict[str, Any]] = []
     for i in range(n, 0, -1):
         a, b = end - timedelta(seconds=i * slice_s), end - timedelta(seconds=(i - 1) * slice_s)
         w = an.window_stats("slice", t, None, a, b)
@@ -133,7 +138,7 @@ def cmd_noise(args) -> int:
         "memory_per_pod_mib": cfg.thresholds.memory_per_pod_pct,
         "latency_p95_ms": cfg.thresholds.latency_p95_pct,
     }
-    summary = {}
+    summary: dict[str, dict[str, float]] = {}
     for k in ("cpu_ms_per_request", "memory_per_pod_mib", "latency_p95_ms", "error_rate_pct"):
         vals = [r[k] for r in rows if r[k] is not None]
         if len(vals) < 2:
@@ -166,8 +171,8 @@ def cmd_noise(args) -> int:
     return 0
 
 
-def cmd_serve(args) -> int:
-    from . import service
+def cmd_serve(args: argparse.Namespace) -> int:
+    from deploy_impact import service
 
     return service.run(args.process, args.config)
 
@@ -226,8 +231,9 @@ def main(argv: list[str] | None = None) -> int:
     s.set_defaults(fn=cmd_serve)
 
     args = p.parse_args(argv)
+    fn: Callable[[argparse.Namespace], int] = args.fn
     try:
-        return args.fn(args)
+        return fn(args)
     except ConfigError as e:
         print(str(e), file=sys.stderr)
         return 2

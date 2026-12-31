@@ -4,23 +4,36 @@ from __future__ import annotations
 
 from collections import defaultdict
 from datetime import datetime, timedelta
-from typing import Protocol
+from typing import Any, NotRequired, Protocol, TypedDict
 
-from . import queries as Q
-from .config import Config, fmt_duration, parse_duration
-from .metrics import MetricsSource
+from deploy_impact.config import Config, fmt_duration, parse_duration
+from deploy_impact.metrics import queries as Q
+from deploy_impact.metrics.source import MetricsSource, Sample
 
 MIB = 2**20
 HOURS_PER_MONTH = 730
 
+DepKey = tuple[str, str]
+Usage = dict[str, dict[DepKey, float]]
+Row = dict[str, Any]  # one table row of the report JSON
+Section = dict[str, Any]  # one report section (JSON blob)
+
+
+class _Ctx(TypedDict):
+    sel: str
+    window_s: int
+    now: datetime
+    start: datetime
+    _usage: NotRequired[Usage]
+
 
 class ReportStore(Protocol):
-    def deploy_verdicts_between(self, start: datetime, end: datetime) -> list[dict]: ...
-    def events_between(self, start: datetime, end: datetime, reasons: list[str]) -> list[dict]: ...
+    def deploy_verdicts_between(self, start: datetime, end: datetime) -> list[dict[str, Any]]: ...
+    def events_between(self, start: datetime, end: datetime, reasons: list[str]) -> list[dict[str, Any]]: ...
     def current_version_since(self, namespace: str, deployment: str) -> datetime | None: ...
 
 
-def _key(s) -> tuple[str, str]:
+def _key(s: Sample) -> DepKey:
     return s.labels.get("namespace", ""), s.labels.get("deployment", "")
 
 
@@ -29,7 +42,7 @@ class PeriodicReporter:
         self.cfg, self.m, self.store = cfg, metrics, store
         self.step, self.rate_w = cfg.metrics.step, cfg.metrics.rate_window
 
-    def _by_dep(self, promql: str, at: datetime) -> dict[tuple[str, str], float]:
+    def _by_dep(self, promql: str, at: datetime) -> dict[DepKey, float]:
         return {_key(s): s.value for s in self.m.query(promql, at)}
 
     def run(
@@ -40,7 +53,7 @@ class PeriodicReporter:
         now: datetime,
         checks: list[str] | None = None,
         focus: str | None = None,
-    ) -> dict:
+    ) -> dict[str, Any]:
         checks = checks or [
             "utilization_vs_requests",
             "growth_trend",
@@ -51,12 +64,12 @@ class PeriodicReporter:
         ]
         sel = Q.ns_selector(namespaces, self.cfg.exclude_namespaces)
         start = now - timedelta(seconds=window_s)
-        ctx = {"sel": sel, "window_s": window_s, "now": now, "start": start}
-        sections = []
+        ctx: _Ctx = {"sel": sel, "window_s": window_s, "now": now, "start": start}
+        sections: list[Section] = []
         for c in checks:
             fn = getattr(self, f"check_{c}")
             sections.append(fn(ctx))
-        notes = []
+        notes: list[str] = []
         if self.cfg.cost.placeholder and any(
             c in checks for c in ("top_waste", "cost_waste", "right_sizing")
         ):
@@ -79,12 +92,12 @@ class PeriodicReporter:
 
     # ---------- shared data ----------
 
-    def _usage(self, ctx) -> dict:
+    def _usage(self, ctx: _Ctx) -> Usage:
         if "_usage" in ctx:
             return ctx["_usage"]
         sel, w, now = ctx["sel"], ctx["window_s"], ctx["now"]
         q = self.cfg.right_sizing.request_quantile
-        u = {
+        u: Usage = {
             "cpu_avg": self._by_dep(Q.dep_cpu_usage_avg(sel, w, self.step, self.rate_w), now),
             "cpu_p95": self._by_dep(Q.dep_cpu_usage_quantile(sel, w, self.step, self.rate_w, q), now),
             "mem_avg": self._by_dep(Q.dep_mem_usage_avg(sel, w, self.step), now),
@@ -97,9 +110,9 @@ class PeriodicReporter:
 
     # ---------- checks ----------
 
-    def check_utilization_vs_requests(self, ctx) -> dict:
+    def check_utilization_vs_requests(self, ctx: _Ctx) -> Section:
         u = self._usage(ctx)
-        rows = []
+        rows: list[Row] = []
         for k in sorted(set(u["cpu_req"]) | set(u["mem_req"])):
             cr, mr = u["cpu_req"].get(k), u["mem_req"].get(k)
             ca, ma = u["cpu_avg"].get(k), u["mem_avg"].get(k)
@@ -130,7 +143,7 @@ class PeriodicReporter:
             "rows": rows,
         }
 
-    def check_growth_trend(self, ctx) -> dict:
+    def check_growth_trend(self, ctx: _Ctx) -> Section:
         """This window vs the previous window of equal length."""
         sel, w, now = ctx["sel"], ctx["window_s"], ctx["now"]
         prev = now - timedelta(seconds=w)
@@ -138,10 +151,10 @@ class PeriodicReporter:
         cur_mem = self._usage(ctx)["mem_avg"]
         prev_cpu = self._by_dep(Q.dep_cpu_usage_avg(sel, w, self.step, self.rate_w), prev)
         prev_mem = self._by_dep(Q.dep_mem_usage_avg(sel, w, self.step), prev)
-        rows = []
+        rows: list[Row] = []
         for k in sorted(set(cur_cpu) | set(cur_mem)):
 
-            def g(cur, old):
+            def g(cur: float | None, old: float | None) -> float | None:
                 return round(100 * (cur - old) / old, 1) if cur is not None and old else None
 
             rows.append(
@@ -165,7 +178,7 @@ class PeriodicReporter:
             "rows": rows[:20],
         }
 
-    def check_storage_fill_forecast(self, ctx) -> dict:
+    def check_storage_fill_forecast(self, ctx: _Ctx) -> Section:
         sel, w, now = ctx["sel"], ctx["window_s"], ctx["now"]
         used = {
             (s.labels["namespace"], s.labels["persistentvolumeclaim"]): s.value
@@ -179,7 +192,7 @@ class PeriodicReporter:
             (s.labels["namespace"], s.labels["persistentvolumeclaim"]): s.value
             for s in self.m.query(Q.pvc_growth_per_s(sel, w), now)
         }
-        rows = []
+        rows: list[Row] = []
         for k, u in used.items():
             c = cap.get(k)
             d = slope.get(k)
@@ -208,7 +221,7 @@ class PeriodicReporter:
             "rows": rows,
         }
 
-    def check_restarts_oom(self, ctx) -> dict:
+    def check_restarts_oom(self, ctx: _Ctx) -> Section:
         sel, w, now = ctx["sel"], ctx["window_s"], ctx["now"]
         rst = self._by_dep(Q.dep_restarts(sel, w), now)
         ooms: dict[str, int] = defaultdict(int)
@@ -220,7 +233,7 @@ class PeriodicReporter:
                     evictions[key] += e.get("count", 1)
                 else:
                     ooms[key] += e.get("count", 1)
-        rows = []
+        rows: list[Row] = []
         for k, v in rst.items():
             name = f"{k[0]}/{k[1]}"
             if v >= 0.5 or ooms.get(name) or evictions.get(name):
@@ -256,7 +269,7 @@ class PeriodicReporter:
             "rows": rows,
         }
 
-    def check_deploy_verdicts_summary(self, ctx) -> dict:
+    def check_deploy_verdicts_summary(self, ctx: _Ctx) -> Section:
         rows = self.store.deploy_verdicts_between(ctx["start"], ctx["now"]) if self.store else []
         return {
             "id": "deploy_verdicts_summary",
@@ -272,10 +285,10 @@ class PeriodicReporter:
             "rows": rows,
         }
 
-    def _waste_rows(self, ctx) -> list[dict]:
+    def _waste_rows(self, ctx: _Ctx) -> list[Row]:
         u = self._usage(ctx)
         cost = self.cfg.cost
-        rows = []
+        rows: list[Row] = []
         for k in set(u["cpu_req"]) | set(u["mem_req"]):
             cr, mr = u["cpu_req"].get(k) or 0.0, u["mem_req"].get(k) or 0.0
             cp, mp = u["cpu_p95"].get(k) or 0.0, u["mem_p95"].get(k) or 0.0
@@ -293,7 +306,7 @@ class PeriodicReporter:
         rows.sort(key=lambda r: -r["waste_usd_month"])
         return rows
 
-    def check_top_waste(self, ctx) -> dict:
+    def check_top_waste(self, ctx: _Ctx) -> Section:
         rows = [r for r in self._waste_rows(ctx) if r["waste_usd_month"] > 0][:10]
         return {
             "id": "top_waste",
@@ -307,7 +320,7 @@ class PeriodicReporter:
             "rows": rows,
         }
 
-    def check_cost_waste(self, ctx) -> dict:
+    def check_cost_waste(self, ctx: _Ctx) -> Section:
         rows = self._waste_rows(ctx)
         total = round(sum(r["waste_usd_month"] for r in rows), 2)
         return {
@@ -319,12 +332,13 @@ class PeriodicReporter:
             "total_usd_month": total,
         }
 
-    def check_right_sizing(self, ctx) -> dict:
+    def check_right_sizing(self, ctx: _Ctx) -> Section:
         """Current version only (2.5): versions younger than the window are 'too new, pending deploy review'."""
         u = self._usage(ctx)
         rs, cost = self.cfg.right_sizing, self.cfg.cost
         reps = self._by_dep(Q.dep_replicas(ctx["sel"]), ctx["now"])
-        rows, too_new = [], []
+        rows: list[Row] = []
+        too_new: list[str] = []
         for k in sorted(set(u["cpu_req"]) | set(u["mem_req"])):
             name = f"{k[0]}/{k[1]}"
             since = self.store.current_version_since(*k) if self.store else None

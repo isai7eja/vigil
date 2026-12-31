@@ -9,18 +9,18 @@ from __future__ import annotations
 import logging
 from dataclasses import dataclass
 from datetime import datetime, timedelta
-from typing import Protocol
+from typing import Any, Protocol
 
 from croniter import croniter
 
-from .analyzer import Analyzer, DeployTarget
-from .config import Config, ConfigHolder, fmt_duration, parse_duration
-from .gitrefs import code_changes, sha_from_image
-from .metrics import MetricsSource
-from .narrator import make_narrator
-from .periodic import PeriodicReporter
-from .publishers import make_publishers, publish_all
-from .store import Job, Store, utcnow
+from deploy_impact.checks.periodic import PeriodicReporter
+from deploy_impact.config import Config, ConfigHolder, fmt_duration, parse_duration
+from deploy_impact.detector.review import Analyzer, DeployTarget
+from deploy_impact.metrics.source import MetricsSource
+from deploy_impact.publish.narrator import make_narrator
+from deploy_impact.publish.publishers import make_publishers, publish_all
+from deploy_impact.store.db import Job, Store, utcnow
+from deploy_impact.vcs.gitrefs import code_changes, sha_from_image
 
 log = logging.getLogger(__name__)
 ROLLOUT_POLL = timedelta(seconds=30)
@@ -48,7 +48,7 @@ class K8sClusterView:
     def deployment(self, namespace: str, name: str) -> ClusterDeployment | None:
         from kubernetes.client.exceptions import ApiException
 
-        from .k8s import rollout_info
+        from deploy_impact.cluster.k8s import rollout_info
 
         try:
             ri = rollout_info(namespace, name)
@@ -174,8 +174,8 @@ class Engine:
         )
         return ("created_after_rollback" if rolled_back else "created"), job
 
-    def _enrich(self, job: Job, argo_app, rev, sync_at) -> None:
-        changes = {}
+    def _enrich(self, job: Job, argo_app: str | None, rev: str | None, sync_at: datetime | None) -> None:
+        changes: dict[str, Any] = {}
         if argo_app and not job.argo_app:
             changes["argo_app"] = argo_app
         if rev and not job.gitops_revision:
@@ -185,7 +185,7 @@ class Engine:
         if changes:
             self.store.save(job, release=False, **changes)
 
-    def _deploy_spec(self, ns: str, dep: str) -> dict:
+    def _deploy_spec(self, ns: str, dep: str) -> dict[str, Any]:
         cfg = self.cfg
         cps, min_req = cfg.deploy_review.for_target(ns, dep)
         return {
@@ -298,6 +298,8 @@ class Engine:
         return max(d, MIN_DEV_DELAY) if scale > 1 else d
 
     def _run_deploy(self, job: Job, now: datetime) -> Job:
+        if job.namespace is None or job.deployment is None or job.new_image is None:
+            raise ValueError(f"deploy_review job {job.id} lacks namespace/deployment/new_image")
         live = self.cluster.deployment(job.namespace, job.deployment)
         if job.state == "waiting_for_rollout":
             if live is None:
@@ -335,6 +337,9 @@ class Engine:
             return self.store.save(
                 job, state=state, finished_at=now, next_run_at=None, error=f"cluster now runs {live.image}"
             )
+        if job.rollout_started_at is None or job.rollout_completed_at is None:
+            raise ValueError(f"deploy_review job {job.id} is observing without rollout timestamps")
+        completed_at = job.rollout_completed_at  # `job` is rebound by save() below
         cps = job.spec["checkpoints_s"]
         i = job.checkpoint_index
         nominal = cps[i]
@@ -404,7 +409,7 @@ class Engine:
             return self.store.save(
                 job, results=results, state=state, verdict=d["verdict"], finished_at=now, next_run_at=None
             )
-        nxt = job.rollout_completed_at + self._delay(job, cps[i + 1])
+        nxt = completed_at + self._delay(job, cps[i + 1])
         verdict = d["verdict"] if d["verdict"] != "insufficient_data" else job.verdict
         return self.store.save(
             job,

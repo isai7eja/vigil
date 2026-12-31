@@ -8,11 +8,12 @@ import signal
 import socket
 import threading
 import time
+from types import FrameType
 
-from .config import ConfigHolder
-from .engine import Engine, K8sClusterView
-from .metrics import PrometheusSource
-from .store import Store
+from deploy_impact.config import ConfigHolder
+from deploy_impact.metrics.source import PrometheusSource
+from deploy_impact.scheduler.engine import Engine, K8sClusterView
+from deploy_impact.store.db import Store
 
 log = logging.getLogger(__name__)
 STOP = threading.Event()
@@ -21,12 +22,12 @@ WORKER_IDLE_S = 5
 POLL_INTERVAL_S = 120
 
 
-def _stop(*_):
+def _stop(signum: int, frame: FrameType | None) -> None:
     STOP.set()
 
 
 def build(config_path: str) -> tuple[ConfigHolder, Engine]:
-    from .k8s import load_kube
+    from deploy_impact.cluster.k8s import load_kube
 
     holder = ConfigHolder(config_path)
     cfg = holder.get()
@@ -38,7 +39,7 @@ def build(config_path: str) -> tuple[ConfigHolder, Engine]:
 
 def check_retention(holder: ConfigHolder, prom: PrometheusSource) -> None:
     """D5: warn (and the analyzer caps) when Prometheus keeps less than the longest configured window."""
-    from .config import parse_duration
+    from deploy_impact.config import parse_duration
 
     ret = prom.runtime_retention_seconds()
     cfg = holder.get()
@@ -63,8 +64,9 @@ def scheduler_loop(engine: Engine) -> None:
         try:
             for j in engine.materialize_reports():
                 log.info("scheduled report %s at %s", j.report_name, j.scheduled_for)
-            if engine._cfg.last_error:
-                log.error("config reload failed, keeping previous config: %s", engine._cfg.last_error)
+            holder = engine._cfg
+            if isinstance(holder, ConfigHolder) and holder.last_error:
+                log.error("config reload failed, keeping previous config: %s", holder.last_error)
         except Exception:
             log.exception("scheduler tick failed")
         STOP.wait(SCHED_INTERVAL_S)
@@ -92,7 +94,10 @@ def poller_loop(engine: Engine) -> None:
     ns = os.environ.get("ARGOCD_NAMESPACE", "argocd")
     while not STOP.is_set():
         try:
-            apps = co.list_namespaced_custom_object("argoproj.io", "v1alpha1", ns, "applications")["items"]
+            resp = co.list_namespaced_custom_object("argoproj.io", "v1alpha1", ns, "applications")
+            if not isinstance(resp, dict):  # the client types custom objects as `object`; it is a JSON dict
+                raise TypeError(f"unexpected Applications list response: {type(resp).__name__}")
+            apps = resp["items"]
             for a in apps:
                 status = a.get("status", {})
                 rev = (status.get("sync") or {}).get("revision")
@@ -108,7 +113,7 @@ def poller_loop(engine: Engine) -> None:
                         argo_app=a["metadata"]["name"],
                         gitops_revision=rev,
                     )
-                    if action == "created":
+                    if action == "created" and job is not None:
                         log.warning(
                             "poller created job %s for %s/%s (webhook missed?)",
                             job.id,
@@ -121,7 +126,7 @@ def poller_loop(engine: Engine) -> None:
 
 
 def collector_run(engine: Engine) -> None:
-    from .collector import EventCollector
+    from deploy_impact.events.collector import EventCollector
 
     c = EventCollector(engine.store, engine.cfg.exclude_namespaces)
     threads = [
@@ -141,7 +146,7 @@ def collector_run(engine: Engine) -> None:
 def api_run(engine: Engine) -> None:
     import uvicorn
 
-    from .intake import make_app
+    from deploy_impact.intake.api import make_app
 
     uvicorn.run(make_app(engine), host="0.0.0.0", port=int(os.environ.get("PORT", "8080")), log_level="info")
 
@@ -152,8 +157,8 @@ def migrate() -> None:
     from alembic.config import Config as AlembicConfig
 
     here = os.path.dirname(os.path.abspath(__file__))
-    cfg = AlembicConfig(os.path.join(here, "migrations", "alembic.ini"))
-    cfg.set_main_option("script_location", os.path.join(here, "migrations"))
+    cfg = AlembicConfig(os.path.join(here, "store", "migrations", "alembic.ini"))
+    cfg.set_main_option("script_location", os.path.join(here, "store", "migrations"))
     cfg.set_main_option(
         "sqlalchemy.url", os.environ.get("DATABASE_URL", "sqlite:///dev/.state/deploy-impact.db")
     )
@@ -165,7 +170,8 @@ def run(process: str, config_path: str) -> int:
     signal.signal(signal.SIGINT, _stop)
     migrate()
     holder, engine = build(config_path)
-    check_retention(holder, engine.metrics)
+    if isinstance(engine.metrics, PrometheusSource):
+        check_retention(holder, engine.metrics)
     targets = {
         "scheduler": scheduler_loop,
         "worker": worker_loop,

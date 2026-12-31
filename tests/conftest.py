@@ -8,9 +8,9 @@ from pathlib import Path
 import pytest
 
 from deploy_impact.config import load_config
-from deploy_impact.engine import ClusterDeployment
-from deploy_impact.metrics import Sample
-from deploy_impact.store import Store
+from deploy_impact.metrics.source import Sample
+from deploy_impact.scheduler.engine import ClusterDeployment
+from deploy_impact.store.db import Store
 
 ROOT = Path(__file__).resolve().parents[1]
 FIXTURES = ROOT / "tests" / "fixtures"

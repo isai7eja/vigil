@@ -4,10 +4,10 @@ from datetime import UTC, datetime
 
 import pytest
 
-from deploy_impact import narrator as N
-from deploy_impact.gitrefs import LocalGitProvider, code_changes, sha_from_image
-from deploy_impact.metrics import Sample
-from deploy_impact.periodic import PeriodicReporter
+from deploy_impact.checks.periodic import PeriodicReporter
+from deploy_impact.metrics.source import Sample
+from deploy_impact.publish import narrator as N
+from deploy_impact.vcs.gitrefs import LocalGitProvider, code_changes, sha_from_image
 from tests.test_analyzer import run, vals
 
 

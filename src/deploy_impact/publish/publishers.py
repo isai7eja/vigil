@@ -12,11 +12,11 @@ import os
 import re
 from datetime import UTC, datetime
 from pathlib import Path
-from typing import Protocol
+from typing import Any, Protocol
 
 import httpx
 
-from .config import Config
+from deploy_impact.config import Config
 
 log = logging.getLogger(__name__)
 
@@ -24,13 +24,13 @@ log = logging.getLogger(__name__)
 class Publisher(Protocol):
     name: str
 
-    def publish(self, title: str, text: str, analysis: dict) -> str | None: ...
+    def publish(self, title: str, text: str, analysis: dict[str, Any]) -> str | None: ...
 
 
 class StdoutPublisher:
     name = "stdout"
 
-    def publish(self, title: str, text: str, analysis: dict) -> str | None:
+    def publish(self, title: str, text: str, analysis: dict[str, Any]) -> str | None:
         print(text, flush=True)
         return None
 
@@ -45,7 +45,7 @@ class FilePublisher:
     def __init__(self, directory: str):
         self.dir = Path(directory)
 
-    def publish(self, title: str, text: str, analysis: dict) -> str | None:
+    def publish(self, title: str, text: str, analysis: dict[str, Any]) -> str | None:
         self.dir.mkdir(parents=True, exist_ok=True)
         stamp = datetime.now(UTC).strftime("%Y%m%dT%H%M%SZ")
         base = self.dir / f"{stamp}-{_slug(title)}"
@@ -60,7 +60,7 @@ class SlackPublisher:
     def __init__(self, webhook_url: str):
         self.url = webhook_url
 
-    def publish(self, title: str, text: str, analysis: dict) -> str | None:
+    def publish(self, title: str, text: str, analysis: dict[str, Any]) -> str | None:
         r = httpx.post(self.url, json={"text": f"*{title}*\n{text[:35000]}"}, timeout=10)
         r.raise_for_status()
         return "slack:ok"
@@ -72,7 +72,7 @@ class JiraPublisher:
     def __init__(self, base_url: str, issue_key: str):
         self.base_url, self.issue_key = base_url.rstrip("/"), issue_key
 
-    def publish(self, title: str, text: str, analysis: dict) -> str | None:
+    def publish(self, title: str, text: str, analysis: dict[str, Any]) -> str | None:
         keys = (analysis.get("code_changes") or {}).get("jira_keys") or (
             [self.issue_key] if self.issue_key else []
         )
@@ -96,7 +96,7 @@ class GitHubPRPublisher:
     def __init__(self, repo: str):
         self.repo = repo
 
-    def publish(self, title: str, text: str, analysis: dict) -> str | None:
+    def publish(self, title: str, text: str, analysis: dict[str, Any]) -> str | None:
         prs = (analysis.get("code_changes") or {}).get("pr_numbers") or []
         token = os.environ.get("GITHUB_TOKEN", "")
         done = []
@@ -135,9 +135,11 @@ def make_publishers(cfg: Config, names: list[str]) -> list[Publisher]:
     return out
 
 
-def publish_all(publishers: list[Publisher], title: str, text: str, analysis: dict) -> dict[str, str]:
+def publish_all(
+    publishers: list[Publisher], title: str, text: str, analysis: dict[str, Any]
+) -> dict[str, str]:
     """Publish to every target; one failing publisher never stops the others."""
-    results = {}
+    results: dict[str, str] = {}
     for p in publishers:
         try:
             results[p.name] = p.publish(title, text, analysis) or "ok"

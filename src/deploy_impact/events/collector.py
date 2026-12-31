@@ -9,12 +9,15 @@ from __future__ import annotations
 
 import logging
 import time
+from collections.abc import Callable
 from datetime import UTC, datetime, timedelta
+from typing import Any
 
 from kubernetes import client, watch
+from kubernetes.client import CoreV1Event, V1Pod
 from kubernetes.client.exceptions import ApiException
 
-from .store import Store, utcnow
+from deploy_impact.store.db import Store, utcnow
 
 log = logging.getLogger(__name__)
 KEEP_REASONS = {
@@ -35,7 +38,7 @@ RETENTION = timedelta(days=30)
 class OwnerResolver:
     """Pod → Deployment via ownerReferences (Pod → ReplicaSet → Deployment). Never name prefixes."""
 
-    def __init__(self):
+    def __init__(self) -> None:
         self.core, self.apps = client.CoreV1Api(), client.AppsV1Api()
         self.rs_cache: dict[tuple[str, str], str | None] = {}
 
@@ -44,17 +47,19 @@ class OwnerResolver:
         if k not in self.rs_cache:
             try:
                 obj = self.apps.read_namespaced_replica_set(rs, ns)
-                self.rs_cache[k] = next(
-                    (o.name for o in obj.metadata.owner_references or [] if o.kind == "Deployment"), None
-                )
+                refs = obj.metadata.owner_references if obj.metadata else None
+                self.rs_cache[k] = next((o.name for o in refs or [] if o.kind == "Deployment"), None)
             except ApiException:
                 self.rs_cache[k] = None
         return self.rs_cache[k]
 
-    def deployment_of_pod_obj(self, pod) -> str | None:
-        for o in pod.metadata.owner_references or []:
+    def deployment_of_pod_obj(self, pod: V1Pod) -> str | None:
+        meta = pod.metadata
+        if meta is None or meta.namespace is None:
+            return None
+        for o in meta.owner_references or []:
             if o.kind == "ReplicaSet":
-                return self.deployment_of_rs(pod.metadata.namespace, o.name)
+                return self.deployment_of_rs(meta.namespace, o.name)
         return None
 
     def deployment_of_pod(self, ns: str, name: str) -> str | None:
@@ -64,7 +69,7 @@ class OwnerResolver:
             return None
 
 
-def _ts(*vals) -> datetime:
+def _ts(*vals: datetime | None) -> datetime:
     for v in vals:
         if v:
             return v if v.tzinfo else v.replace(tzinfo=UTC)
@@ -80,14 +85,14 @@ class EventCollector:
 
     # ----- events -----
 
-    def handle_event(self, ev) -> None:
+    def handle_event(self, ev: CoreV1Event) -> None:
         if ev.reason not in KEEP_REASONS:
             return
         ns = ev.involved_object.namespace or ev.metadata.namespace
         if ns in self.exclude:
             return
         dep = None
-        if ev.involved_object.kind == "Pod":
+        if ev.involved_object.kind == "Pod" and ns and ev.involved_object.name:
             dep = self.owners.deployment_of_pod(ns, ev.involved_object.name)
         first = _ts(ev.first_timestamp, ev.event_time, ev.metadata.creation_timestamp)
         last = _ts(ev.last_timestamp, ev.event_time, ev.first_timestamp, ev.metadata.creation_timestamp)
@@ -107,21 +112,24 @@ class EventCollector:
 
     # ----- pods (OOMKilled terminations) -----
 
-    def handle_pod(self, pod) -> None:
-        ns = pod.metadata.namespace
+    def handle_pod(self, pod: V1Pod) -> None:
+        meta = pod.metadata
+        if meta is None:
+            return
+        ns = meta.namespace
         if ns in self.exclude:
             return
         for cs in (pod.status.container_statuses or []) if pod.status else []:
             term = cs.last_state.terminated if cs.last_state else None
             if term is None or term.reason != "OOMKilled":
                 continue
-            uid = f"pod-oom/{pod.metadata.uid}/{cs.name}/{cs.restart_count}"
+            uid = f"pod-oom/{meta.uid}/{cs.name}/{cs.restart_count}"
             t = _ts(term.finished_at, term.started_at)
             self.store.upsert_event(
                 uid=uid,
                 namespace=ns,
                 kind="Pod",
-                name=pod.metadata.name,
+                name=meta.name,
                 deployment=self.owners.deployment_of_pod_obj(pod),
                 reason="OOMKilled",
                 type="Warning",
@@ -133,7 +141,13 @@ class EventCollector:
 
     # ----- watch loops with resourceVersion resume -----
 
-    def _watch(self, kind: str, list_fn, handler, stop) -> None:
+    def _watch(
+        self,
+        kind: str,
+        list_fn: Callable[..., Any],
+        handler: Callable[[Any], None],
+        stop: Callable[[], bool],
+    ) -> None:
         rv_key = f"collector:rv:{kind}"
         while not stop():
             rv = (self.store.kv_get(rv_key) or {}).get("rv")
@@ -143,9 +157,9 @@ class EventCollector:
                     handler(item)
                 rv = lst.metadata.resource_version
                 self.store.kv_set(rv_key, {"rv": rv})
-            w = watch.Watch()
+            w = watch.Watch()  # type: ignore[no-untyped-call]  # kubernetes.watch is unannotated
             try:
-                for e in w.stream(
+                for e in w.stream(  # type: ignore[no-untyped-call]  # kubernetes.watch is unannotated
                     list_fn, resource_version=rv, timeout_seconds=300, allow_watch_bookmarks=True
                 ):
                     obj = e["object"]
@@ -172,10 +186,10 @@ class EventCollector:
                 log.warning("%s watch failed: %s", kind, ex)
                 time.sleep(5)
 
-    def run_events(self, stop=lambda: False) -> None:
+    def run_events(self, stop: Callable[[], bool] = lambda: False) -> None:
         self._watch("events", self.core.list_event_for_all_namespaces, self.handle_event, stop)
 
-    def run_pods(self, stop=lambda: False) -> None:
+    def run_pods(self, stop: Callable[[], bool] = lambda: False) -> None:
         self._watch("pods", self.core.list_pod_for_all_namespaces, self.handle_pod, stop)
 
     def prune(self) -> int:

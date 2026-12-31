@@ -1,6 +1,26 @@
-# Minimal kube-prometheus-stack for kind. Grafana/Alertmanager off (not needed by the service, saves ~400MiB).
+# Minimal kube-prometheus-stack for kind. Grafana off. Alertmanager on: DeployImpact* alerts → deploy-impact.
 grafana: { enabled: false }
-alertmanager: { enabled: false }
+alertmanager:
+  enabled: true
+  alertmanagerSpec:
+    resources: { requests: { cpu: 10m, memory: 32Mi }, limits: { memory: 128Mi } }
+  config:
+    route:
+      receiver: "null"                 # stands in for existing team routes
+      group_by: [alertname, namespace, deployment]
+      routes:
+        - matchers: ['alertname=~"DeployImpact.*"']
+          receiver: deploy-impact
+          continue: true               # team routes still receive these alerts (plan 2.15)
+          group_wait: 30s
+          group_interval: 5m
+          repeat_interval: 2h
+    receivers:
+      - name: "null"
+      - name: deploy-impact
+        webhook_configs:
+          - url: http://deploy-impact.deploy-impact.svc:8080/alerts
+            send_resolved: false
 kubeControllerManager: { enabled: false }
 kubeScheduler: { enabled: false }
 kubeEtcd: { enabled: false }

@@ -9,7 +9,7 @@ tag="0.1.0-$sha"
 docker build -q -t "deploy-impact:$tag" . >/dev/null
 kind load docker-image "deploy-impact:$tag" --name deploy-impact >/dev/null 2>&1
 out=dev/gitops/deploy-impact; mkdir -p "$out"
-cp dev/gitops-template/deploy-impact/rbac.yaml "$out/"
+cp dev/gitops-template/deploy-impact/rbac.yaml deploy/rules/deploy-impact-rules.yaml "$out/"
 sed "s/IMAGE_TAG/$tag/g" dev/gitops-template/deploy-impact/app.yaml > "$out/app.yaml"
 kubectl create configmap deploy-impact-config -n deploy-impact --dry-run=client -o yaml \
   --from-file=tasks.yaml=config/tasks.yaml --from-file=tasks.kind.yaml=config/tasks.kind.yaml \

@@ -6,9 +6,9 @@ from pathlib import Path
 
 import pytest
 
-from deploy_impact.analyzer import Analyzer, DeployTarget
 from deploy_impact.config import parse_duration
-from deploy_impact.metrics import FixtureSource
+from deploy_impact.detector.review import Analyzer, DeployTarget
+from deploy_impact.metrics.source import FixtureSource
 
 F = Path(__file__).parent / "fixtures"
 CASES = [

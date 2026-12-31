@@ -3,9 +3,11 @@
 from alembic import context
 from sqlalchemy import create_engine, text
 
-from deploy_impact.store import Base
+from deploy_impact.store.db import Base
 
 url = context.config.get_main_option("sqlalchemy.url")
+if url is None:
+    raise RuntimeError("alembic: sqlalchemy.url is not set")
 engine = create_engine(url)
 with engine.connect() as conn:
     if conn.dialect.name == "postgresql":

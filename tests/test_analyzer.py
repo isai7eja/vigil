@@ -1,4 +1,4 @@
-from deploy_impact.analyzer import Analyzer, DeployTarget
+from deploy_impact.detector.review import Analyzer, DeployTarget
 from tests.conftest import FakeMetrics, T
 
 OLD, NEW = "demo/podinfo:v1.0.0-aaaaaaa", "demo/podinfo:v2.0.0-bbbbbbb"

@@ -12,7 +12,7 @@ import math
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from pathlib import Path
-from typing import Protocol
+from typing import Any, Protocol
 
 import httpx
 
@@ -36,7 +36,7 @@ def _key(promql: str, at: datetime) -> str:
     return hashlib.sha256(f"{norm}@{int(at.timestamp())}".encode()).hexdigest()[:24]
 
 
-def _parse(payload: dict) -> list[Sample]:
+def _parse(payload: dict[str, Any]) -> list[Sample]:
     if payload.get("status") != "success":
         raise MetricsError(f"{payload.get('errorType')}: {payload.get('error')}")
     data = payload["data"]
@@ -73,7 +73,7 @@ class PrometheusSource:
 
     def runtime_retention_seconds(self) -> int | None:
         """D5: read Prometheus' configured TSDB retention (None if unknown)."""
-        from .config import parse_duration
+        from deploy_impact.config import parse_duration
 
         try:
             r = self.client.get(f"{self.url}/api/v1/status/flags")
@@ -88,7 +88,7 @@ class RecordingSource:
 
     def __init__(self, inner: MetricsSource, path: Path):
         self.inner, self.path = inner, path
-        self.data: dict[str, dict] = json.loads(path.read_text()) if path.exists() else {}
+        self.data: dict[str, dict[str, Any]] = json.loads(path.read_text()) if path.exists() else {}
 
     def query(self, promql: str, at: datetime) -> list[Sample]:
         res = self.inner.query(promql, at)
@@ -105,8 +105,8 @@ class RecordingSource:
 class FixtureSource:
     """Replays recorded responses. Unknown queries raise, so tests notice query changes."""
 
-    def __init__(self, path: Path | dict):
-        self.data = path if isinstance(path, dict) else json.loads(Path(path).read_text())
+    def __init__(self, path: Path | dict[str, Any]):
+        self.data: dict[str, Any] = path if isinstance(path, dict) else json.loads(Path(path).read_text())
 
     def query(self, promql: str, at: datetime) -> list[Sample]:
         k = _key(promql, at)

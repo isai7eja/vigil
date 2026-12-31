@@ -8,7 +8,7 @@ from __future__ import annotations
 
 import uuid
 from datetime import UTC, datetime, timedelta
-from typing import Any
+from typing import Any, cast
 
 from sqlalchemy import (
     JSON,
@@ -25,6 +25,7 @@ from sqlalchemy import (
     update,
 )
 from sqlalchemy.dialects.postgresql import JSONB
+from sqlalchemy.engine import CursorResult, Dialect
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column, sessionmaker
 from sqlalchemy.types import TypeDecorator
@@ -38,18 +39,18 @@ ACTIVE_STATES = DEPLOY_ACTIVE + REPORT_ACTIVE
 LEASE = timedelta(minutes=5)
 
 
-class UTCDateTime(TypeDecorator):
+class UTCDateTime(TypeDecorator[datetime]):
     """Always timezone-aware UTC in Python, whatever the backend stores."""
 
     impl = DateTime(timezone=True)
     cache_ok = True
 
-    def process_bind_param(self, value, dialect):
+    def process_bind_param(self, value: datetime | None, dialect: Dialect) -> datetime | None:
         if value is not None and value.tzinfo is None:
             value = value.replace(tzinfo=UTC)
         return value
 
-    def process_result_value(self, value, dialect):
+    def process_result_value(self, value: Any | None, dialect: Dialect) -> datetime | None:
         if value is not None and value.tzinfo is None:
             value = value.replace(tzinfo=UTC)
         return value
@@ -68,12 +69,12 @@ class Job(Base):
     id: Mapped[str] = mapped_column(String(36), primary_key=True, default=lambda: str(uuid.uuid4()))
     type: Mapped[str] = mapped_column(String(32))  # deploy_review | periodic_report
     dedupe_key: Mapped[str] = mapped_column(String(512))
-    spec: Mapped[dict] = mapped_column(JSONType, default=dict)
-    scope: Mapped[dict] = mapped_column(JSONType, default=dict)
+    spec: Mapped[dict[str, Any]] = mapped_column(JSONType, default=dict)
+    scope: Mapped[dict[str, Any]] = mapped_column(JSONType, default=dict)
     state: Mapped[str] = mapped_column(String(32))
     next_run_at: Mapped[datetime | None] = mapped_column(UTCDateTime(), nullable=True)
     attempts: Mapped[int] = mapped_column(Integer, default=0)
-    results: Mapped[list] = mapped_column(JSONType, default=list)
+    results: Mapped[list[dict[str, Any]]] = mapped_column(JSONType, default=list)
     error: Mapped[str | None] = mapped_column(Text, nullable=True)
     lease_owner: Mapped[str | None] = mapped_column(String(128), nullable=True)
     lease_until: Mapped[datetime | None] = mapped_column(UTCDateTime(), nullable=True)
@@ -142,7 +143,7 @@ class Event(Base):
 class KV(Base):
     __tablename__ = "kv_state"
     key: Mapped[str] = mapped_column(String(300), primary_key=True)
-    value: Mapped[dict] = mapped_column(JSONType, default=dict)
+    value: Mapped[dict[str, Any]] = mapped_column(JSONType, default=dict)
     updated_at: Mapped[datetime] = mapped_column(UTCDateTime(), default=utcnow, onupdate=utcnow)
 
 
@@ -160,7 +161,7 @@ class Store:
         with self.Session() as s:
             return s.get(Job, job_id)
 
-    def insert_job(self, **fields) -> Job | None:
+    def insert_job(self, **fields: Any) -> Job | None:
         """Insert; returns None if an active job with the same dedupe_key exists (race-safe via unique index)."""
         with self.Session() as s:
             j = Job(**fields)
@@ -224,11 +225,16 @@ class Store:
             if j is None:
                 return None
             if not self.is_pg:  # SQLite: emulate with a conditional update
-                n = s.execute(
-                    update(Job)
-                    .where(Job.id == j.id, or_(Job.lease_until.is_(None), Job.lease_until < now))
-                    .values(lease_owner=owner, lease_until=now + LEASE)
-                ).rowcount
+                # Session.execute() is typed as Result; an UPDATE returns a CursorResult (has rowcount).
+                res = cast(
+                    "CursorResult[Any]",
+                    s.execute(
+                        update(Job)
+                        .where(Job.id == j.id, or_(Job.lease_until.is_(None), Job.lease_until < now))
+                        .values(lease_owner=owner, lease_until=now + LEASE)
+                    ),
+                )
+                n = res.rowcount
                 if n != 1:
                     return None
             else:
@@ -237,7 +243,7 @@ class Store:
             s.refresh(j)
             return j
 
-    def save(self, job: Job, release: bool = True, **changes) -> Job:
+    def save(self, job: Job, release: bool = True, **changes: Any) -> Job:
         """Persist changes made by the lease owner; optionally release the lease."""
         with self.Session() as s, s.begin():
             j = s.get(Job, job.id, with_for_update=self.is_pg)
@@ -265,12 +271,12 @@ class Store:
 
     # ---------- kv ----------
 
-    def kv_get(self, key: str) -> dict | None:
+    def kv_get(self, key: str) -> dict[str, Any] | None:
         with self.Session() as s:
             r = s.get(KV, key)
             return r.value if r else None
 
-    def kv_set(self, key: str, value: dict) -> None:
+    def kv_set(self, key: str, value: dict[str, Any]) -> None:
         with self.Session() as s, s.begin():
             r = s.get(KV, key)
             if r:
@@ -280,7 +286,7 @@ class Store:
 
     # ---------- events ----------
 
-    def upsert_event(self, **e) -> None:
+    def upsert_event(self, **e: Any) -> None:
         with self.Session() as s, s.begin():
             r = s.get(Event, e["uid"])
             if r is None:
@@ -297,7 +303,7 @@ class Store:
         reasons: list[str],
         namespace: str | None = None,
         deployment: str | None = None,
-    ) -> list[dict]:
+    ) -> list[dict[str, Any]]:
         with self.Session() as s:
             q = select(Event).where(
                 Event.last_seen >= start, Event.first_seen <= end, Event.reason.in_(reasons)
@@ -326,7 +332,7 @@ class Store:
 
     # ---------- report helpers (periodic.ReportStore) ----------
 
-    def deploy_verdicts_between(self, start: datetime, end: datetime) -> list[dict]:
+    def deploy_verdicts_between(self, start: datetime, end: datetime) -> list[dict[str, Any]]:
         with self.Session() as s:
             q = (
                 select(Job)
