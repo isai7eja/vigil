@@ -3,7 +3,7 @@
     "deploy_impact": {
       "type": "stdio",
       "command": "${UV}",
-      "args": ["run", "--quiet", "--project", "${PROJECT}", "deploy-impact", "--config", "${CONFIG}",
+      "args": ["run", "--quiet", "--directory", "${PROJECT}", "deploy-impact", "--config", "${CONFIG}",
                "tools", "--run", "${RUN_FILE}"],
       "env": {
         "KUBECONFIG": "${AGENT_KUBECONFIG}",

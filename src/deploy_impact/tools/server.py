@@ -98,7 +98,12 @@ def context_from_run(spec: RunSpec) -> ToolContext:
     from deploy_impact.sandbox.runner import SandboxEnv, k8s_server_of
     from deploy_impact.store.db import Store
     from deploy_impact.tools.evidence import EvidenceRecorder
-    from deploy_impact.tools.kube import AgentKubeReader, HttpNodeInspector, inspector_resolver
+    from deploy_impact.tools.kube import (
+        AgentKubeReader,
+        HttpNodeInspector,
+        agent_kubeconfig,
+        inspector_resolver,
+    )
     from deploy_impact.tools.kubectl import run_kubectl
     from deploy_impact.vcs.gitrefs import make_provider
 
@@ -107,7 +112,8 @@ def context_from_run(spec: RunSpec) -> ToolContext:
     artifacts = FilesystemArtifactStore(cfg.artifacts.root)
     prom = PrometheusSource(spec.prometheus_url, cfg.metrics.timeout_s)
     store = Store(spec.database_url)
-    kubeconfig = inv.agent_kubeconfig or os.environ.get("DEPLOY_IMPACT_AGENT_KUBECONFIG")
+    # Fails closed before anything is built: no agent identity, no tool server.
+    kubeconfig = agent_kubeconfig(inv.agent_kubeconfig or os.environ.get("DEPLOY_IMPACT_AGENT_KUBECONFIG"))
     kube = AgentKubeReader(kubeconfig)
     inspector = HttpNodeInspector(
         inv.node_inspector_urls,

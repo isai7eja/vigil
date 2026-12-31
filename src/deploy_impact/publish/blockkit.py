@@ -24,13 +24,18 @@ STATE_HEADLINE = {
 MAX_TEXT = 2900  # Slack section text limit is 3000 characters
 
 
+def esc(text: Any) -> str:
+    """Slack mrkdwn escaping for agent- or user-provided text: no `<!channel>`, `<@user>` or disguised links."""
+    return str(text).replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;")
+
+
 def _section(text: str) -> dict[str, Any]:
     return {"type": "section", "text": {"type": "mrkdwn", "text": text[:MAX_TEXT]}}
 
 
 def _number(n: Any) -> str:
     unit = f" {n.unit}" if n.unit else ""
-    return f"`{n.name}` = {n.value:g}{unit}"
+    return f"`{esc(n.name)}` = {n.value:g}{esc(unit)}"
 
 
 def render(
@@ -41,25 +46,29 @@ def render(
     scope = "/".join(p for p in (job.cluster, job.namespace, job.app) if p)
     blocks: list[dict[str, Any]] = [
         {"type": "header", "text": {"type": "plain_text", "text": f"{STATE_HEADLINE.get(job.state, job.state)}: {job.app}"[:150]}},
-        {"type": "context", "elements": [{"type": "mrkdwn", "text": f"*{scope}* · trigger `{flag.get('trigger')}` · {flag.get('summary', '')}"[:MAX_TEXT]}]},
+        {"type": "context", "elements": [{"type": "mrkdwn", "text": f"*{scope}* · trigger `{flag.get('trigger')}` · {esc(flag.get('summary', ''))}"[:MAX_TEXT]}]},
     ]  # fmt: skip
     if v is not None and v.summary:
-        blocks.append(_section(f"*Summary:* {v.summary}"))
+        blocks.append(_section(f"*Summary:* {esc(v.summary)}"))
     for f in v.findings if v else []:
         nums = "\n".join(_number(n) for n in f.numbers)
-        evid = ", ".join(f"`{e}`" for e in f.evidence_ids)
+        evid = ", ".join(f"`{esc(e)}`" for e in f.evidence_ids)
         blocks.append(
-            _section(f"{SEVERITY_ICON[f.severity]} *{f.severity}*: {f.claim}\n{nums}\n_evidence: {evid}_")
+            _section(
+                f"{SEVERITY_ICON[f.severity]} *{f.severity}*: {esc(f.claim)}\n{nums}\n_evidence: {evid}_"
+            )
         )
     if charts:
         blocks.append(_section("*Charts:* " + ", ".join(f"`{c.rsplit('/', 1)[-1]}`" for c in charts)))
-    links = [f"<{c.url}|{c.reason}>" for c in (v.suspected_changes if v else [])]
+    # the url is a validated link; "|" and ">" would end the link markup early
+    links = [f"<{esc(c.url).replace('|', '%7C')}|{esc(c.reason).replace('|', '/')}>"
+             for c in (v.suspected_changes if v else [])]  # fmt: skip
     if links:
         blocks.append(_section("*Suspected changes:*\n" + "\n".join(f"• {link}" for link in links)))
     if v is not None and v.next_steps:
-        blocks.append(_section("*Next steps:*\n" + "\n".join(f"• {s}" for s in v.next_steps)))
+        blocks.append(_section("*Next steps:*\n" + "\n".join(f"• {esc(s)}" for s in v.next_steps)))
     if job.state != "published" and job.error:
-        blocks.append(_section(f"_{job.error}_. The deterministic verdict stands on its own."))
+        blocks.append(_section(f"_{esc(job.error)}_. The deterministic verdict stands on its own."))
     if v is not None and v.dropped:
         blocks.append({"type": "context", "elements": [{"type": "mrkdwn", "text": f"{len(v.dropped)} unbacked item(s) dropped by the evidence validator"}]})  # fmt: skip
     footer = f"job `{job.id}`"

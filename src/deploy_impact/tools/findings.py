@@ -23,7 +23,21 @@ from deploy_impact.tools.evidence import Evidence, links_in, numbers_in
 
 log = logging.getLogger(__name__)
 _URL = re.compile(r"https?://[^\s\"'<>)\]]+")
-_TEXT_NUMBER = re.compile(r"(?<![\w.:/-])-?\d+(?:\.\d+)?(?![\w.])")
+# A number in prose, optionally followed by its unit ("143 MB", "256Mi", "12.5%"). Not part of a word, a
+# version ("v2.0.0", "2.0.0") or a path.
+_TEXT_NUMBER = re.compile(
+    r"(?<![\w.:/-])(-?\d+(?:\.\d+)?)(?!\.?\d)\s?(%|[KMGkmg]i?B?\b|bytes\b|ms\b|us\b|millicores\b)?"
+)
+# Times, dates and window durations describe when or over what span, not measurements: not checked.
+_TIMESTAMP = re.compile(r"\d{4}-\d{2}-\d{2}(?:[T ][\d:.]+Z?)?|\b\d{1,2}:\d{2}(?::\d{2})?(?:\s?(?:UTC|Z))?")
+_DURATION = re.compile(
+    r"(?<![\w.])\d+(?:\.\d+)?\s?(?:s|sec|secs|seconds?|min|mins|minutes?|h|hrs?|hours?|d|days?|w|weeks?)\b"
+)
+# "135 to 143 MB", "135-143 MB": the first number of a range takes the unit written after the second.
+_RANGE_JOIN = re.compile(r"\s*(?:to|-|–|and)\s*")
+_TEXT_UNITS = {"k": "kb", "m": "m", "g": "gb", "kb": "kb", "mb": "mb", "gb": "gb", "ki": "kib", "mi": "mib",
+               "gi": "gib", "kib": "kib", "mib": "mib", "gib": "gib", "bytes": "", "%": "%", "ms": "ms", "us": "us",
+               "millicores": "millicores"}  # fmt: skip
 
 _KIB, _MIB, _GIB = 1024.0, 1024.0**2, 1024.0**3
 UNIT_SCALES: dict[str, list[float]] = {
@@ -46,12 +60,16 @@ UNIT_SCALES: dict[str, list[float]] = {
 
 
 class Number(BaseModel):
+    """A number the agent states; it must match a number in cited evidence (or the brief) within tolerance."""
+
     name: str
     value: float
     unit: str = ""
 
 
 class Finding(BaseModel):
+    """One claim with its severity, the numbers it states and the evidence ids that back it."""
+
     claim: str = Field(min_length=1)
     severity: Literal["high", "medium", "low", "info"]
     evidence_ids: list[str] = Field(default_factory=list)
@@ -101,13 +119,25 @@ def _matches(claimed: float, candidates: list[float], unit: str, tolerance: floa
     return False
 
 
-def _text_numbers(text: str, exempt_max_int: int) -> list[float]:
+def _text_numbers(text: str, exempt_max_int: int) -> list[tuple[float, str]]:
+    """(value, unit) for every measurement-like number in prose; small counts, times and durations skipped."""
+    text = _DURATION.sub(" ", _TIMESTAMP.sub(" ", text))
+    matches = list(_TEXT_NUMBER.finditer(text))
     out = []
-    for raw in _TEXT_NUMBER.findall(text):
-        v = float(raw)
+    for i, m in enumerate(matches):
+        v = float(m.group(1))
+        unit = m.group(2) or ""
+        nxt = matches[i + 1] if i + 1 < len(matches) else None
+        if (
+            not unit
+            and nxt is not None
+            and nxt.group(2)
+            and _RANGE_JOIN.fullmatch(text[m.end() : nxt.start()])
+        ):
+            unit = nxt.group(2)
         if v.is_integer() and abs(v) <= exempt_max_int:
             continue
-        out.append(v)
+        out.append((v, _TEXT_UNITS.get(unit.lower(), "")))
     return out
 
 
@@ -128,7 +158,8 @@ def validate_findings(
         exempt_max_int: integers up to this value in prose are not checked (counts such as "3 pods").
     """
     known_links = set(brief_links) | {u for ev in evidence.values() for u in ev.links}
-    all_numbers = brief_numbers + [n for ev in evidence.values() for n in ev.numbers]
+    citable = {i: ev for i, ev in evidence.items() if ev.citable}
+    all_numbers = brief_numbers + [n for ev in citable.values() for n in ev.numbers]
     dropped: list[Dropped] = []
     kept: list[Finding] = []
     for f in submitted.findings:
@@ -139,13 +170,13 @@ def validate_findings(
             reasons.append("no evidence ids")
         if unknown:
             reasons.append(f"unknown evidence ids {unknown}")
-        backing = brief_numbers + [n for ev in evs for n in ev.numbers]
-        for n in f.numbers:
-            if not _matches(n.value, [x for ev in evs for x in ev.numbers], n.unit, tolerance):
+        backing = brief_numbers + [n for ev in evs if ev.citable for n in ev.numbers]
+        for n in f.numbers:  # the brief's facts are citable as they are (prompt: "you may cite them")
+            if not _matches(n.value, backing, n.unit, tolerance):
                 reasons.append(f"number {n.name}={n.value}{n.unit} not in referenced evidence")
-        for v in _text_numbers(f.claim, exempt_max_int):
+        for v, unit in _text_numbers(f.claim, exempt_max_int):
             declared = [n.value for n in f.numbers]
-            if not _matches(v, backing + declared, "", tolerance):
+            if not (_matches(v, backing, unit, tolerance) or _matches(v, declared, "", tolerance)):
                 reasons.append(f"number {v:g} in claim not backed by evidence")
         for u in _URL.findall(f.claim):
             if u not in known_links:
@@ -155,7 +186,6 @@ def validate_findings(
         else:
             kept.append(f)
     validated = [n.value for f in kept for n in f.numbers]  # already checked with their units
-    all_numbers = all_numbers + validated
     changes = []
     for c in submitted.suspected_changes:
         if c.url in known_links:
@@ -165,7 +195,10 @@ def validate_findings(
     steps = []
     for s in submitted.next_steps:
         bad = [u for u in _URL.findall(s) if u not in known_links]
-        bad_n = [v for v in _text_numbers(s, exempt_max_int) if not _matches(v, all_numbers, "", tolerance)]
+        bad_n = [
+            v for v, u in _text_numbers(s, exempt_max_int)
+            if not (_matches(v, all_numbers, u, tolerance) or _matches(v, validated, "", tolerance))
+        ]  # fmt: skip
         if bad or bad_n:
             dropped.append(Dropped(item=f"next step: {s[:120]}", reasons=[f"unbacked {bad + bad_n}"]))
         else:
@@ -178,7 +211,9 @@ def validate_findings(
     ]
     summary = submitted.summary
     if [
-        v for v in _text_numbers(summary, exempt_max_int) if not _matches(v, all_numbers, "", tolerance)
+        v
+        for v, u in _text_numbers(summary, exempt_max_int)
+        if not (_matches(v, all_numbers, u, tolerance) or _matches(v, validated, "", tolerance))
     ] or any(u not in known_links for u in _URL.findall(summary)):
         dropped.append(Dropped(item=f"summary: {summary[:120]}", reasons=["unbacked number or url"]))
         summary = kept[0].claim if kept else ""

@@ -78,16 +78,36 @@ class _Prom:
                 for x in body["data"]["result"]]  # fmt: skip
 
 
-class _K8s:
-    def _api(self, cls: str) -> Any:
-        from kubernetes import client, config
+_k8s_client: Any = None
 
-        if _CFG.get("kubeconfig"):
-            api = config.new_client_from_config(config_file=_CFG["kubeconfig"])  # type: ignore[no-untyped-call]
-            return getattr(client, cls)(api)
+
+def preload() -> None:
+    """Build the Kubernetes client now (the sandbox guard makes the kubeconfig unreadable afterwards).
+
+    No-op without an agent kubeconfig or in-cluster service env; `k8s.*` then fails with SdkError.
+    """
+    global _k8s_client
+    if not (_CFG.get("kubeconfig") or os.environ.get("KUBERNETES_SERVICE_HOST")):
+        return
+    from kubernetes import client, config
+
+    if _CFG.get("kubeconfig"):
+        _k8s_client = config.new_client_from_config(config_file=_CFG["kubeconfig"])  # type: ignore[no-untyped-call]
+    else:
         cfg = client.Configuration()
         config.load_incluster_config(client_configuration=cfg)  # type: ignore[no-untyped-call]
-        return getattr(client, cls)(client.ApiClient(cfg))
+        _k8s_client = client.ApiClient(cfg)
+
+
+class _K8s:
+    def _api(self, cls: str) -> Any:
+        from kubernetes import client
+
+        if _k8s_client is None:
+            raise SdkError(
+                "no agent Kubernetes identity configured for this run (read-only kubeconfig required)"
+            )
+        return getattr(client, cls)(_k8s_client)
 
     def _call(self, kind: str, verb: int, name: str | None = None) -> Any:
         if kind not in READ_KINDS:

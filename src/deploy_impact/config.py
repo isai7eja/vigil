@@ -279,6 +279,7 @@ class InvestigationsCfg(Strict):
     daily_budget_usd: float = 20.00
     allow_adhoc_scripts: bool = True
     timeout: str = "10m"
+    retry_backoff_s: int = 120  # a failed or waiting run is retried no sooner than this
     # tool server limits (plan 2.11 / 2.16)
     cluster_wide_metric_prefixes: list[str] = Field(
         default_factory=lambda: ["node_", "kube_node_", "machine_"]

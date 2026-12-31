@@ -11,24 +11,53 @@ import os
 import re
 import shlex
 import subprocess
+import time
 from dataclasses import dataclass
+from typing import Any
 
 ALLOWED = {
     "get", "describe", "logs", "top", "events", "explain", "api-resources", "api-versions", "version",
 }  # fmt: skip
 ALLOWED_PAIRS = {("auth", "can-i"), ("rollout", "history"), ("rollout", "status")}
-REJECTED_FLAGS = {"--kubeconfig", "--token", "--as", "--as-group", "--as-uid", "--server", "-s", "--context",
-                  "--cluster", "--user", "--certificate-authority", "--client-key", "--client-certificate",
-                  "--insecure-skip-tls-verify", "--username", "--password"}  # fmt: skip
-FILE_FLAGS = {"-f", "--filename", "-k", "--kustomize"}
-WATCH_FLAGS = {"-w", "--watch", "--watch-only", "--follow"}
+# Flag allowlist (plan 2.16 layer 3). Every token starting with "-" must be one of these, written as
+# `--flag`, `--flag=value`, `--flag value` or `-x value`; bundled (`-Ao`) or attached (`-nX`) short flags are
+# refused, so pflag shorthand cannot smuggle a second namespace, -A or -f past the check.
+VALUE_FLAGS = {
+    "-o",
+    "--output",
+    "-l",
+    "--selector",
+    "--field-selector",
+    "-n",
+    "--namespace",
+    "--tail",
+    "--since",
+    "--since-time",
+    "-c",
+    "--container",
+    "--sort-by",
+    "-L",
+    "--label-columns",
+    "--revision",
+    "--limit-bytes",
+    "--api-group",
+    "--verbs",
+    "--template",
+    "--subresource",
+    "--max-log-requests",
+}
+BOOL_FLAGS = {"--previous", "-p", "--timestamps", "--show-labels", "--no-headers", "--containers",
+              "--all-containers", "--list", "--show-kind", "--namespaced", "--prefix", "--recursive",
+              "--ignore-not-found", "--sum", "--show-managed-fields"}  # fmt: skip
+NAMESPACE_FLAGS = {"-n", "--namespace"}
 SHELL_CHARS = re.compile(r"[|;&`<>$\\]|\$\(|\n")
-SECRET_RESOURCES = re.compile(r"^(secrets?|secret/.*|secrets/.*)$", re.IGNORECASE)
+SECRET_KINDS = {"secret", "secrets"}
 
 _SECRET_NAME = r"[A-Za-z0-9_.-]*(?:TOKEN|PASSWORD|PASSWD|SECRET|KEY|CREDENTIAL)[A-Za-z0-9_.-]*"
+_SECRET_KEY = re.compile(rf"(?i){_SECRET_NAME}")
 REDACTIONS: list[tuple[re.Pattern[str], str]] = [
     (
-        re.compile(r"-----BEGIN [A-Z ]*PRIVATE KEY-----.*?-----END [A-Z ]*PRIVATE KEY-----", re.S),
+        re.compile(r"-----BEGIN [A-Z ]*PRIVATE KEY-----.*?(?:-----END [A-Z ]*PRIVATE KEY-----|\Z)", re.S),
         "[REDACTED PRIVATE KEY]",
     ),
     (re.compile(r"(?i)(bearer\s+)[A-Za-z0-9._~+/=-]{8,}"), r"\1[REDACTED]"),
@@ -47,11 +76,25 @@ class KubectlRejected(ValueError):
 
 @dataclass
 class KubectlResult:
+    """One kubectl execution: argv, exit code, redacted and size-capped output."""
+
     argv: list[str]
     exit_code: int
     output: str
     truncated: bool
     duration_s: float
+
+
+def redact_obj(obj: Any) -> Any:
+    """`redact` over every string in a JSON-like value; values under secret-like keys are masked whole."""
+    if isinstance(obj, str):
+        return redact(obj)
+    if isinstance(obj, dict):
+        return {k: "[REDACTED]" if isinstance(k, str) and _SECRET_KEY.fullmatch(k) and isinstance(v, str)
+                else redact_obj(v) for k, v in obj.items()}  # fmt: skip
+    if isinstance(obj, list | tuple):
+        return [redact_obj(v) for v in obj]
+    return obj
 
 
 def redact(text: str) -> str:
@@ -90,32 +133,27 @@ def check_args(command: str, namespace: str | None) -> list[str]:
             f"{sorted(ALLOWED)} and {sorted(' '.join(p) for p in ALLOWED_PAIRS)}"
         )
     ns_given: list[str] = []
-    for i, a in enumerate(args[1:], start=1):
-        flag, _, inline = a.partition("=")
-        if flag in REJECTED_FLAGS:
-            raise KubectlRejected(f"flag {flag} is not allowed (the tool's identity is fixed)")
-        if flag in FILE_FLAGS:
+    positionals: list[str] = []
+    rest = iter(enumerate(args[1:], start=1))
+    for _i, a in rest:
+        if not a.startswith("-") or a == "-":
+            positionals.append(a)
+            continue
+        flag, eq, inline = a.partition("=")
+        if flag in BOOL_FLAGS and not eq:
+            continue
+        if flag not in VALUE_FLAGS or (not flag.startswith("--") and eq):
             raise KubectlRejected(
-                f"flag {flag} is not allowed (no manifests or log follow; name resources directly)"
+                f"flag {a} is not allowed; allowed: {sorted(VALUE_FLAGS | BOOL_FLAGS)} "
+                "(write short flags separately, e.g. -o wide)"
             )
-        if flag in WATCH_FLAGS:
-            raise KubectlRejected(f"{flag} streams output; not allowed")
-        if flag == "--raw":
-            raise KubectlRejected("--raw is not allowed")
-        if flag in {"-A", "--all-namespaces"}:
-            raise KubectlRejected(f"{flag} is not allowed; this run is scoped to namespace {namespace}")
-        if flag in {"-n", "--namespace"}:
-            ns_given.append(inline or (args[i + 1] if i + 1 < len(args) else ""))
-        if (
-            SECRET_RESOURCES.match(a)
-            or a.lower().startswith(("secret/", "secrets/"))
-            or (
-                verb in {"get", "describe"}
-                and i == 1
-                and any(p.lower() in {"secret", "secrets"} for p in a.split(","))
-            )
-        ):
-            raise KubectlRejected("reading secrets is not allowed")
+        value = inline if eq else next(rest, (0, ""))[1]
+        if flag in NAMESPACE_FLAGS:
+            ns_given.append(value)
+    for a in positionals if verb in ALLOWED else positionals[1:]:
+        for part in re.split(r"[,/]", a):
+            if part.lower().split(".", 1)[0] in SECRET_KINDS:
+                raise KubectlRejected("reading secrets is not allowed")
     if any(n != namespace for n in ns_given):
         raise KubectlRejected(f"namespace must be {namespace} (found {ns_given})")
     if not ns_given and namespace:
@@ -123,15 +161,24 @@ def check_args(command: str, namespace: str | None) -> list[str]:
     return args
 
 
+NO_HOME = "/nonexistent"
+
+
 def run_kubectl(
     args: list[str], kubeconfig: str | None, timeout_s: int, max_output_bytes: int, binary: str = "kubectl"
 ) -> KubectlResult:
-    """Run an already-checked command with the agent identity; output is redacted and size-capped."""
-    import time
+    """Run an already-checked command with the agent identity; output is redacted and size-capped.
 
-    env = {k: v for k, v in os.environ.items() if not k.startswith("KUBE")}
+    `kubeconfig` None means the in-cluster ServiceAccount: HOME is pointed away so ~/.kube/config (often an
+    admin identity) can never be picked up.
+    """
+    env = {
+        k: v for k, v in os.environ.items() if not k.startswith("KUBE") or k.startswith("KUBERNETES_SERVICE")
+    }
     if kubeconfig:
         env["KUBECONFIG"] = kubeconfig
+    else:
+        env["HOME"] = NO_HOME
     t0 = time.monotonic()
     try:
         p = subprocess.run(  # noqa: S603  # argument list, checked by check_args; never a shell
@@ -140,8 +187,8 @@ def run_kubectl(
         out, code = p.stdout + p.stderr, p.returncode
     except subprocess.TimeoutExpired as e:
         out, code = (e.stdout or b"") + f"\n[timed out after {timeout_s}s]".encode(), 124
-    text = out.decode(errors="replace")
+    text = redact(out.decode(errors="replace"))  # before truncation: a cut key must not escape redaction
     truncated = len(text.encode()) > max_output_bytes
     if truncated:
         text = text.encode()[:max_output_bytes].decode(errors="ignore") + "\n[output truncated]"
-    return KubectlResult([binary, *args], code, redact(text), truncated, time.monotonic() - t0)
+    return KubectlResult([binary, *args], code, text, truncated, time.monotonic() - t0)

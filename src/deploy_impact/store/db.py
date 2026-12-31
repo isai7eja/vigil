@@ -290,13 +290,17 @@ class Store:
             return j
 
     def claim_investigation(self, owner: str, lease: timedelta, now: datetime | None = None) -> Job | None:
-        """Claim the oldest queued investigation, or a running one whose lease expired (crashed runner)."""
+        """Claim the oldest due queued investigation, or a running one whose lease expired (crashed runner).
+
+        The claim counts as an attempt, so a runner that crashes mid-run still uses up the job's retries.
+        """
         now = now or utcnow()
         with self.Session() as s, s.begin():
             q = (
                 select(Job)
                 .where(Job.type == "investigation", Job.state.in_(INVESTIGATION_ACTIVE))
                 .where(or_(Job.lease_until.is_(None), Job.lease_until < now))
+                .where(or_(Job.next_run_at.is_(None), Job.next_run_at <= now))
                 .order_by(Job.created_at)
                 .limit(1)
             )
@@ -311,13 +315,19 @@ class Store:
                     s.execute(
                         update(Job)
                         .where(Job.id == j.id, or_(Job.lease_until.is_(None), Job.lease_until < now))
-                        .values(lease_owner=owner, lease_until=now + lease, state="running")
+                        .values(
+                            lease_owner=owner,
+                            lease_until=now + lease,
+                            state="running",
+                            attempts=Job.attempts + 1,
+                        )
                     ),
                 )
                 if res.rowcount != 1:
                     return None
             else:
                 j.lease_owner, j.lease_until, j.state = owner, now + lease, "running"
+                j.attempts += 1
             s.flush()
             s.refresh(j)
             return j

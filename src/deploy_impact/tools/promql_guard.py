@@ -33,6 +33,8 @@ class PromQLRejected(ValueError):
 
 @dataclass
 class Selector:
+    """One vector selector found by the lexer: metric name (None for `{...}` only) and label matchers."""
+
     metric: str | None
     matchers: list[tuple[str, str, str]] = field(default_factory=list)
 
@@ -44,13 +46,26 @@ def _skip_string(q: str, i: int) -> int:
     quote = q[i]
     i += 1
     while i < len(q):
-        if q[i] == "\\":
+        if q[i] == "\\" and quote != "`":  # backtick strings are raw in PromQL: no escapes
             i += 2
             continue
         if q[i] == quote:
             return i + 1
         i += 1
     raise PromQLRejected("unterminated string literal")
+
+
+def _matching_brace(q: str, i: int) -> int:
+    """i points at '{'; index of its '}' with quoted label values skipped (values may contain braces)."""
+    j = i + 1
+    while j < len(q):
+        if q[j] in "\"'`":
+            j = _skip_string(q, j)
+            continue
+        if q[j] == "}":
+            return j
+        j += 1
+    raise PromQLRejected("unbalanced braces")
 
 
 def _skip_parens(q: str, i: int) -> int:
@@ -100,10 +115,11 @@ def selectors(q: str) -> list[Selector]:
             if j < 0:
                 raise PromQLRejected("unbalanced brackets")
             i = j + 1
+        elif c == "#":
+            # Comments could hide code from this lexer (a quote inside a comment); fail closed.
+            raise PromQLRejected("comments (#) are not allowed in queries")
         elif c == "{":
-            j = q.find("}", i)
-            if j < 0:
-                raise PromQLRejected("unbalanced braces")
+            j = _matching_brace(q, i)
             out.append(Selector(None, _parse_matchers(q[i + 1 : j])))
             i = j + 1
         elif c.isdigit() or (c == "." and i + 1 < n and q[i + 1].isdigit()):
@@ -125,9 +141,7 @@ def selectors(q: str) -> list[Selector]:
             elif (nxt := _IDENT.match(q, k)) and nxt.group(0).lower() in ("by", "without"):
                 continue  # aggregation written as `sum by (...) (...)`
             elif k < n and q[k] == "{":
-                j = q.find("}", k)
-                if j < 0:
-                    raise PromQLRejected("unbalanced braces")
+                j = _matching_brace(q, k)
                 out.append(Selector(word, _parse_matchers(q[k + 1 : j])))
                 i = j + 1
             else:
@@ -159,10 +173,16 @@ def check_scope(
             bad = [(op, v) for op, v in ns if op != "=" or v != namespace]
             if bad or namespace is None:
                 raise PromQLRejected(
-                    f'selector {name or "{}"} must use namespace="{namespace}" exactly (found {ns})'
+                    f'selector {name or "{}"} must use namespace="{namespace}" exactly, with = not =~ or != (found {ns})'
                 )
             continue
-        if cluster_wide and name and any(name.startswith(p) for p in cluster_wide_prefixes):
+        # Recording rules (names with ':') such as node_namespace_pod_container:* hold per-namespace data.
+        if (
+            cluster_wide
+            and name
+            and ":" not in name
+            and any(name.startswith(p) for p in cluster_wide_prefixes)
+        ):
             continue
         hint = (
             f"node-level metrics need cluster_wide=true and a name starting with {cluster_wide_prefixes}"
@@ -187,3 +207,50 @@ def check_range(
     points = int(span // step_s) + 1
     if points > max_points:
         raise PromQLRejected(f"{points} points per series exceeds the cap {max_points}; use a larger step")
+
+
+# Unit-conversion factors an honest query multiplies or divides by; anything else in arithmetic is a constant
+# the result could be built from.
+SAFE_CONSTANTS = {0.0, 1.0, 2.0, 8.0, 10.0, 60.0, 100.0, 1000.0, 1024.0, 3600.0, 86400.0, 604800.0,
+                  1e6, 1e9, 1048576.0, 1073741824.0}  # fmt: skip
+_NUM = re.compile(r"(?:0[xX][0-9a-fA-F]+|\d+(?:\.\d*)?(?:[eE][-+]?\d+)?|\.\d+(?:[eE][-+]?\d+)?)(?![\w.])")
+_ARITH = set("+-*/%^")
+
+
+def has_value_literals(q: str) -> bool:
+    """True if a numeric literal takes part in arithmetic (`4321 + 0*up`, `vector(4321)`), so the result's
+    numbers may not come from data. Such evidence is not citable for numbers (decision 0030). Literals as
+    thresholds (`> 0.05`), function parameters (`histogram_quantile(0.95, ...)`), durations and unit factors
+    (`* 1000`) are fine."""
+    i, n = 0, len(q)
+    code: list[str] = []  # the query with strings, durations and selectors blanked out
+    while i < n:
+        c = q[i]
+        if c in "\"'`":
+            j = _skip_string(q, i)
+            code.append(" " * (j - i))
+            i = j
+        elif c in "[{":
+            j = q.find("]" if c == "[" else "}", i)
+            j = n - 1 if j < 0 else j
+            code.append(" " * (j - i + 1))
+            i = j + 1
+        else:
+            code.append(c)
+            i += 1
+    text = "".join(code)
+    for m in _NUM.finditer(text):
+        if m.start() > 0 and (text[m.start() - 1].isalnum() or text[m.start() - 1] in "_:"):
+            continue  # part of a metric or function name
+        value = float(int(m.group(0), 16)) if m.group(0).lower().startswith("0x") else float(m.group(0))
+        before = text[: m.start()].rstrip()
+        after = text[m.end() :].lstrip()
+        if before.endswith("-") and before[:-1].rstrip()[-1:] in ("(", ",", ""):
+            before = before[:-1].rstrip()  # unary minus of a parameter
+        if before.endswith("vector(") or before.endswith("vector (") or before.endswith("scalar("):
+            return True
+        prev_arith = before[-1:] in _ARITH
+        next_arith = after[:1] in _ARITH
+        if (prev_arith or next_arith) and value not in SAFE_CONSTANTS:
+            return True
+    return False

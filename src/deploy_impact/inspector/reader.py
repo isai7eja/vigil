@@ -12,6 +12,7 @@ DEFAULT_TOP_N = 15
 MAX_TOP_N = 50
 DEFAULT_LOG_LINES = 200
 MAX_LOG_LINES = 1000
+TAIL_SCAN_BYTES = 4 * 1024 * 1024  # log tail and grep look at this much of the file's end
 _POD_UID = re.compile(r"^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$")
 _KIB = 1024
 
@@ -153,7 +154,12 @@ class HostReader:
         for rel in candidates:
             p = self.root / rel
             if p.is_file():
-                text = p.read_text(errors="replace").splitlines()
+                with p.open("rb") as f:  # only the end of a large log is read, never the whole file
+                    size = f.seek(0, 2)
+                    f.seek(max(0, size - TAIL_SCAN_BYTES))
+                    text = f.read().decode(errors="replace").splitlines()
+                if size > TAIL_SCAN_BYTES:
+                    text = text[1:]  # the first line is probably cut
                 if grep:
                     text = [ln for ln in text if grep in ln]
                 return {"file": f"/{rel}", "lines": text[-lines:]}

@@ -22,12 +22,34 @@ Plan: `plan.md` (Revision 3.1). Decisions made while working alone: `docs/decisi
 | 6.8 Narration | done | template, claude_code, api stub, fallback, traceability test |
 | 6.9 Publishers | done | stdout, file (Slack moved to 8.9) |
 | 6.10 Right-sizing | done (Rev 2 form) | final checkpoint + weekly report |
+| 7.0 Rev 3 layout | done | domain packages under `src/deploy_impact/`, `mypy --strict` clean, code-reviewer + promql-reviewer per slice |
+| 7.1 Scope everywhere | done | `Scope` model; `jobs.app`, `events.cluster` (migration 0002); every domain store method takes a scope (tested) |
+| 7.2 Artifact store | done | filesystem store on PVC `deploy-impact-artifacts`; retention cleanup in housekeeping |
+| 7.3 Recording + alert rules | done | `deploy/rules/` shipped via GitOps; promtool clean; `verify-rules` 0.0–0.009% vs raw (44 rows, live) |
+| 7.4 Continuous scan | done | seasonal median/MAD, 3 consecutive scans, DB slots (replicas dedupe); live leak flagged (Phase 9 run) |
+| 7.5 Flag dispatcher + /alerts | done | fingerprint, atomic claim, cooldown, hourly cap; 8 concurrent dispatchers on Postgres → 1 accepted |
+| 7.6 Versions / last stable / batch | done | version timeline, last-stable comparison (comparability rule 0028), batch_review job type (migration 0003) |
+| 7.7 Rolling right-sizing | done | rolling window with confidence + reset-by-deploy |
+| 7.8 Annotations | done | `deploy-impact/*` overrides incl. exclude, checkpoints, min-requests, investigations |
+| 7.9 EventSource | done | Collector vs Kfuse (recorded fixture), chosen by discovery |
+| 7.10 Discovery | done | environment + app profiles (live: retention, scrape intervals, ingress hosts, no volume stats on kind) |
+| 8.1 MCP tool server | done | 19 tools, evidence records, scope-checked PromQL lexer, range caps; live against kind; MCP list/call tested |
+| 8.2 Read-only access | done | agent SA + ClusterRole; `can-i --list` read verbs only; direct writes/exec/secrets/nodes-proxy/token refused by API server (live); self-check fails on a temporary write grant (live); inspector DaemonSet, read-only mounts (spec test) |
+| 8.3 Sandbox + SDK | done | rlimits + audit-hook guard; forbidden host/write/delete/process/ctypes/CPU loop refused (tests + live); SDK patch with agent token → 403 (live) |
+| 8.4 Playbooks | done (repo stand-in) | `playbooks/` with 5 seeds + tests; resolution app → cluster → global; proposals saved for review, no PR (0035) |
+| 8.5 AgentRunner | done | `ClaudeCliRunner` (MCP-only flags verified with the real CLI); `AgentSdkRunner` refuses until a key exists |
+| 8.6 Dispatcher → jobs | done | queue, concurrency, daily budget, self-check gate, retries (tests) |
+| 8.7 Evidence validator | done | fabricated number + unbacked claim dropped (test); unit-aware matching (0030) |
+| 8.8 Prompt | done | `config/prompts/investigator.md` v1, version recorded per run |
+| 8.9 Slack (files) | done | Block Kit JSON → `slack_message.json` + markdown; no Slack API calls (0026) |
+| 8.10 Two-way Slack | not started | later slice per plan |
 
 ## Next
 
-Revision 3: module layout (Section 5), mypy strict, code-reviewer subagent → Phase 7 slices → Phase 8.
+Phase 9 scenario runs (in progress: scan leak → investigation live), then APPROVAL GATE 3 material.
 
 ## Open problems
 
 - 24h noise baseline not run (cluster has existed for ~1.5h).
-- `dev/flags.sh` not applicable to podinfo (no flag service); feature-flag scenarios simulated with env toggles.
+- Feature flags: podinfo ≥ 3.1.0 reads ConfigMap `podinfo-flags` (`dev/flags.sh leak|cpu on|off`), no deploy needed.
+- Production agent identity for the in-cluster tool server (decision 0034) not implemented.

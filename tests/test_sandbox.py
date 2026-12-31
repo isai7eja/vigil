@@ -112,3 +112,54 @@ def test_playbook_tools(box, cfg):  # noqa: F811  # pytest fixture
     assert any(a["kind"] == "adhoc_script" and a["violations"] for a in audit)
     p = box.propose_playbook("Leak Check", "print(1)", {"description": "x"})
     assert p["proposed"] == "leak-check" and "nothing was merged" in p["note"]
+
+
+@pytest.mark.parametrize(
+    ("code", "expect"),
+    [
+        # reads outside the interpreter / our packages / temp dir (e.g. the admin kubeconfig in dev/)
+        (f"open({str(ROOT / 'dev' / 'README.md')!r}).read()", "reading"),
+        (f"open({str(ROOT / 'pyproject.toml')!r}).read()", "reading"),
+        ("import os\nos.open('/etc/passwd', os.O_RDONLY)", "reading"),
+        # a directory fd would allow dir_fd= escapes
+        ("import os\nos.open(os.path.dirname(os.__file__), os.O_RDONLY)", "opening directory"),
+        # fork_exec raises no audit event: it must be stubbed everywhere it is referenced
+        ("import _posixsubprocess\n_posixsubprocess.fork_exec()", "fork_exec"),
+        ("import subprocess\nsubprocess._fork_exec()", "fork_exec"),
+        (
+            "import sys\ndel sys.modules['_posixsubprocess']\nimport _posixsubprocess",
+            "importing _posixsubprocess",
+        ),
+        # allowlisted host, wrong port; datagrams; binding a listener
+        ("import socket\nsocket.create_connection(('127.0.0.1', 22), timeout=2)", "127.0.0.1:22"),
+        (
+            "import socket\ns = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)\ns.sendto(b'x', ('8.8.8.8', 53))",
+            "datagrams",
+        ),
+        ("import socket\nsocket.socket().bind(('0.0.0.0', 0))", "socket.bind"),
+        ("import os\nos.chdir('/')", "os.chdir"),
+    ],
+)
+def test_guard_closes_read_fd_and_network_gaps(code, expect):
+    r = run_script(code, {}, ENV, FAST)
+    assert not r.ok
+    assert any(expect in v for v in r.violations) or expect in r.stderr, r.stderr[-800:]
+
+
+def test_stdin_is_closed_and_bad_result_is_reported():
+    r = run_script("import sys\nassert sys.stdin.read() == ''", {}, ENV, FAST)
+    assert r.ok
+    r = run_script("import os, json\nopen(json.loads(os.environ['DEPLOY_IMPACT_SDK'])['result_path'], 'w').write('{')",
+                   {}, ENV, FAST)  # fmt: skip
+    assert not r.ok and any("not valid JSON" in v for v in r.violations)
+
+
+def test_k8s_without_agent_identity_fails_closed():
+    r = run_script("from deploy_impact_sdk import k8s\nk8s.list('pods')", {}, ENV, FAST)
+    assert not r.ok and "no agent Kubernetes identity" in r.stderr
+
+
+def test_endpoints_carry_ports():
+    env = SandboxEnv(namespace="demo", prometheus_url="http://prom:9090", kubeconfig=None,
+                     cluster_wide_prefixes=[], k8s_server="https://10.0.0.1")  # fmt: skip
+    assert ("prom", 9090) in env.endpoints() and ("10.0.0.1", 443) in env.endpoints()

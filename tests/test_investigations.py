@@ -86,10 +86,10 @@ def setup(cfg, store, tmp_path):
     profiles = ProfileStore(tmp_path / "profiles")
     profiles.write_app(SCOPE, {"slack_channel": "#team-podinfo"})
 
-    def make(script, check=SelfCheckResult(ok=True), cost=0.02):
+    def make(script, check=SelfCheckResult(ok=True), cost=0.02, now=lambda: NOW):
         runner = ScriptedRunner(cfg, artifacts, profiles, script, cost)
         inv = Investigator(cfg, store, artifacts, runner, Endpoints("sqlite://", "http://prom", "config/tasks.yaml"),
-                           selfcheck=lambda: check, publish=file_publisher(cfg, artifacts), now=lambda: NOW)  # fmt: skip
+                           selfcheck=lambda: check, publish=file_publisher(cfg, artifacts), now=now)  # fmt: skip
         return inv, runner
 
     return make, artifacts, store
@@ -126,9 +126,9 @@ def test_published_with_only_validated_findings_and_block_kit(setup):
         and "75 MiB" not in text
         and "charts/01.png" in json.dumps(msg["attachments_to_upload"])
     )
-    assert runner.briefs[0]["facts"] == {"value": 31.2} and runner.briefs[0]["prompt_version"] == "1"
+    assert runner.briefs[0]["facts"] == {"value": 31.2} and runner.briefs[0]["prompt_version"] == "2"
     rec = store.get(job.id).results[0]
-    assert rec["cost_usd"] == 0.02 and rec["prompt_version"] == "1" and rec["transcript"].endswith(".jsonl")
+    assert rec["cost_usd"] == 0.02 and rec["prompt_version"] == "2" and rec["transcript"].endswith(".jsonl")
 
 
 def test_no_valid_findings_means_no_findings(setup):
@@ -165,15 +165,18 @@ def test_daily_budget_exhausted_records_budget_exceeded(setup, cfg):
     assert len(runner.briefs) == 2
 
 
-def test_runner_error_retries_then_fails(setup):
+def test_runner_error_retries_then_fails(setup, cfg):
     make, _, store = setup
-    inv, runner = make(lambda box: "claude exit 1: boom")
+    clock = [NOW]
+    inv, runner = make(lambda box: "claude exit 1: boom", now=lambda: clock[0])
     job = enqueue(store, _flag(), None, NOW)
     states = []
     while (j := inv.run_once("w1")) is not None:
         states.append(j.state)
         if j.state != "queued":
             break
+        assert inv.run_once("w1") is None  # not due again until the backoff has passed
+        clock[0] += timedelta(seconds=cfg.investigations.retry_backoff_s)
     assert states == ["queued", "queued", "failed"]
     assert len({r["run_id"] for r in store.get(job.id).results}) == 3  # each attempt gets a new run id
 
@@ -228,10 +231,58 @@ def test_queue_respects_concurrency(setup, cfg):
     inv, _ = make(_leak_found)
     a = enqueue(store, _flag(), None, NOW)
     enqueue(store, _flag(), None, NOW + timedelta(seconds=1))
+    inv, _ = make(_leak_found, now=lambda: NOW + timedelta(seconds=2))
     held = store.claim_investigation("other-worker", timedelta(minutes=10), NOW)
     assert held.id == a.id
     waiting = inv.run_once("w1")
     assert waiting.state == "queued" and waiting.lease_owner is None
+    assert waiting.attempts == 0  # waiting for a slot does not use up an attempt
+    assert waiting.next_run_at > NOW + timedelta(seconds=2)
+
+
+def test_crashing_runner_is_recorded_and_retried(setup):
+    make, _, store = setup
+
+    def crash(box):
+        raise OSError("claude binary vanished")
+
+    inv, _ = make(crash)
+    job = enqueue(store, _flag(), None, NOW)
+    j = inv.run_once("w1")
+    assert j.state == "queued" and j.attempts == 1
+    rec = store.get(job.id).results[-1]
+    assert "runner raised" in rec["error"] and rec["cost_estimated"] is True
+
+
+def test_claim_counts_attempts_so_crashed_workers_cannot_loop(setup, store):
+    make, _, _ = setup
+    inv, _ = make(_leak_found, now=lambda: NOW + timedelta(minutes=10))
+    job = enqueue(store, _flag(), None, NOW)
+    for i in range(3):  # three workers die mid-run; each lease then expires
+        assert store.claim_investigation(f"dead-{i}", timedelta(seconds=1), NOW + timedelta(minutes=i))
+    assert store.get(job.id).attempts == 3
+    j = inv.run_once("w1")
+    assert j.state == "failed" and "attempts" in j.error
+
+
+def test_publish_failure_is_stored_on_the_job(setup, cfg, store):
+    make, artifacts, _ = setup
+    inv, _ = make(_leak_found)
+
+    def broken(*a):
+        raise ConnectionError("slack down")
+
+    inv.publish = broken
+    enqueue(store, _flag(), None, NOW)
+    j = inv.run_once("w1")
+    assert j.state == "published" and "publish failed" in j.error
+
+
+def test_unknown_cost_is_charged_at_the_run_maximum(cfg):
+    from deploy_impact.harness.runner import ClaudeCliRunner
+
+    r = ClaudeCliRunner(cfg, "config/tasks.yaml")._result("", "timed out after 10m", -1, 600.0)
+    assert r.cost_usd == cfg.investigations.max_budget_usd_per_run and r.cost_estimated and r.error
 
 
 def test_dispatcher_accept_enqueues_once_per_cooldown(cfg, store, tmp_path):
@@ -247,5 +298,22 @@ def test_brief_and_prompt_version():
     from deploy_impact.harness.brief import build_brief, prompt_version
 
     b = build_brief(_flag(), "job-1", prompt_version((ROOT / "config/prompts/investigator.md").read_text()))
-    assert b["prompt_version"] == "1" and b["scope"]["app"] == "podinfo" and "oom-timeline" in b["playbooks"]
+    assert b["prompt_version"] == "2" and b["scope"]["app"] == "podinfo" and "oom-timeline" in b["playbooks"]
     assert datetime.fromisoformat(b["observed_at"]) == NOW.astimezone(UTC)
+
+
+def test_mcp_server_that_failed_to_start_is_a_runner_error(cfg):
+    r = ClaudeCliRunner(cfg, "config/tasks.yaml")
+    out = "\n".join([
+        json.dumps({"type": "system", "subtype": "init", "mcp_servers": [{"name": "deploy_impact", "status": "failed"}]}),
+        json.dumps({"type": "result", "subtype": "success", "is_error": False, "num_turns": 1, "result": "no tools"}),
+    ])  # fmt: skip
+    assert r._result(out, "", 0, 1.0).error == "MCP tool server deploy_impact failed"
+
+
+def test_block_kit_escapes_agent_text():
+    from deploy_impact.publish.blockkit import esc
+
+    assert esc("<!channel> ping <@U123> & <http://evil|click>") == (
+        "&lt;!channel&gt; ping &lt;@U123&gt; &amp; &lt;http://evil|click&gt;"
+    )

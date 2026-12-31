@@ -119,6 +119,21 @@ def test_promql_guard_accepts_namespaced_queries_and_rejects_everything_else():
             check_scope(bad, "demo", False, ["node_"])
 
 
+def test_promql_comments_and_recording_rules_cannot_hide_scope():
+    hidden = 'x{namespace="demo"} # \'\nor y{namespace="kube-system"} # \''
+    with pytest.raises(PromQLRejected, match="comments"):
+        check_scope(hidden, "demo", False, ["node_"])
+    with pytest.raises(PromQLRejected):
+        check_scope(
+            "node_namespace_pod_container:container_memory_working_set_bytes", "demo", True, ["node_"]
+        )
+    # a `}` inside a label value is not the end of the selector
+    sels = check_scope('http_requests_total{namespace="demo", path="/users/{id}"}', "demo", False, ["node_"])
+    assert sels[0].label("path") == [("=", "/users/{id}")]
+    with pytest.raises(PromQLRejected):  # raw backtick strings have no escapes
+        check_scope('x{namespace="demo"} or y{a=`\\`} or z', "demo", False, ["node_"])
+
+
 def test_node_metrics_need_cluster_wide_and_a_node_prefix():
     with pytest.raises(PromQLRejected):
         check_scope("node_memory_MemAvailable_bytes", "demo", False, ["node_"])
@@ -259,6 +274,17 @@ DENIED = [
     "get pods --context=prod",
     "get pods --server=https://evil",
     "get -f manifest.yaml",
+    # reviewer bypasses (pflag shorthand, bundled flags, file-writing globals, secrets not in position 1)
+    "get pods -n demo -nkube-system",
+    "get pods -nkube-system",
+    "get pods -Aowide",
+    "get pods -RA",
+    "logs -pf podinfo-abc",
+    "get pods --profile=cpu --profile-output=/tmp/x",
+    "get pods --cache-dir=/tmp/x",
+    "get -o yaml pods,secrets",
+    "get secrets.v1",
+    "get pods --namespace kube-system",
 ]
 
 
@@ -298,6 +324,8 @@ def test_redaction_masks_secret_like_values():
         "-----BEGIN RSA PRIVATE KEY-----\nMIIE\n-----END RSA PRIVATE KEY-----\n"
         "PATH=/usr/bin\n"
     )
+    cut = redact("-----BEGIN PRIVATE KEY-----\nMIIEsecretpart")  # truncated before its END line
+    assert "MIIEsecretpart" not in cut
     out = redact(text)
     for secret in ["hunter2", "abc123", "abcdefghijklmnop", "ghp_xxxxxxxx", "zzzz", "MIIE"]:
         assert secret not in out
@@ -376,3 +404,56 @@ def test_mcp_server_exposes_tools_and_returns_tool_errors(box):
     assert sorted(t.name for t in tools) == sorted(n for n, _, _ in TOOLS)
     assert all(t.annotations and t.annotations.destructive_hint is False for t in tools)
     assert "ev_" in json.dumps(ok, default=str)
+
+
+def test_agent_identity_fails_closed(tmp_path, monkeypatch):
+    from deploy_impact.tools.kube import AgentIdentityMissing, AgentKubeReader, agent_kubeconfig
+
+    monkeypatch.delenv("KUBERNETES_SERVICE_HOST", raising=False)
+    with pytest.raises(AgentIdentityMissing, match="no agent identity"):
+        agent_kubeconfig(None)
+    with pytest.raises(AgentIdentityMissing, match="does not exist"):
+        agent_kubeconfig(str(tmp_path / "missing"))
+    with pytest.raises(AgentIdentityMissing):
+        AgentKubeReader(None)  # never the default kubeconfig
+    (tmp_path / "kc").write_text("x")
+    assert agent_kubeconfig(str(tmp_path / "kc")) == str(tmp_path / "kc")
+
+
+def test_kubectl_in_cluster_mode_cannot_read_home_kubeconfig(tmp_path):
+    from deploy_impact.tools.kubectl import NO_HOME, run_kubectl
+
+    probe = tmp_path / "probe.sh"
+    probe.write_text('#!/bin/sh\necho "HOME=$HOME KC=${KUBECONFIG:-unset}"\n')
+    probe.chmod(0o755)
+    r = run_kubectl(["get", "pods"], None, 5, 1000, binary=str(probe))
+    assert f"HOME={NO_HOME}" in r.output and "KC=unset" in r.output
+
+
+def test_validator_lessons_from_the_first_real_runs():
+    """Cases found by re-validating the first two kind investigations (docs/TESTING-REPORT.md)."""
+    from datetime import UTC, datetime
+
+    from deploy_impact.tools.evidence import Evidence
+    from deploy_impact.tools.findings import _text_numbers
+
+    # a range inherits the unit written after its second number
+    assert _text_numbers("peaks of 135 to 143 MB", 10) == [(135.0, "mb"), (143.0, "mb")]
+    ws = Evidence(id="ev_ws", run_id="r", scope=SCOPE, kind="promql_range", params={}, result_ref="x",
+                  numbers=[135241728.0, 143020032.0, 103686144.0], links=[], created_at=datetime.now(UTC))  # fmt: skip
+    sub = FindingsIn.model_validate({
+        "summary": "s",
+        "findings": [
+            {"claim": "Working set peaks reach 135 to 143 MB.", "severity": "medium", "evidence_ids": ["ev_ws"],
+             "numbers": [{"name": "peak", "value": 143020032.0, "unit": "bytes"}]},
+            # brief facts back declared numbers too
+            {"claim": "CPU per request is 6.4257 ms against a median of 0.8162 ms.", "severity": "high",
+             "evidence_ids": ["ev_ws"], "numbers": [{"name": "value", "value": 6.4257, "unit": "ms"}]},
+            # rounding 98.9 MiB to "about 100 MiB" is still refused
+            {"claim": "RSS is about 100 MiB.", "severity": "low", "evidence_ids": ["ev_ws"], "numbers": []},
+        ],
+        "suspected_changes": [], "next_steps": [], "proposed_playbooks": [],
+    })  # fmt: skip
+    v = validate_findings(sub, {"ev_ws": ws}, [6.4257, 0.8162], [], 0.01, 10)
+    assert [f.severity for f in v.findings] == ["medium", "high"]
+    assert len(v.dropped) == 1 and "100" in v.dropped[0].reasons[0]

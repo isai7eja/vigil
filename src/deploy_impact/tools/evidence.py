@@ -22,7 +22,8 @@ from deploy_impact.scope import Scope
 EVIDENCE_DIR = "evidence"
 AUDIT_DIR = "audit"
 _URL = re.compile(r"https?://[^\s\"'<>)\]]+")
-_NUMBER_IN_TEXT = re.compile(r"(?<![\w.])-?\d+(?:\.\d+)?(?:[eE][-+]?\d+)?(?![\w.])")
+# Numbers in tool text, including ones with a unit attached ("256Mi", "143MB"); not inside words or versions.
+_NUMBER_IN_TEXT = re.compile(r"(?<![\w.])-?\d+(?:\.\d+)?(?:[eE][-+]?\d+)?(?!\.?\d)")
 
 
 class Evidence(BaseModel):
@@ -34,6 +35,9 @@ class Evidence(BaseModel):
     result_ref: str
     numbers: list[float] = Field(default_factory=list)
     links: list[str] = Field(default_factory=list)
+    citable: bool = (
+        True  # False: numbers may come from the agent itself (notes, own scripts, PromQL literals)
+    )
     created_at: datetime
 
 
@@ -57,6 +61,7 @@ def numbers_in(obj: Any, out: list[float] | None = None) -> list[float]:
 
 
 def links_in(obj: Any) -> list[str]:
+    """Every http(s) URL in a JSON-like value."""
     return sorted(set(_URL.findall(json.dumps(obj, default=str))))
 
 
@@ -80,7 +85,12 @@ class EvidenceRecorder:
         return "ev_" + hashlib.sha256(raw.encode()).hexdigest()[:12]
 
     def record(
-        self, kind: str, params: dict[str, Any], result: Any, numbers: list[float] | None = None
+        self,
+        kind: str,
+        params: dict[str, Any],
+        result: Any,
+        numbers: list[float] | None = None,
+        citable: bool = True,
     ) -> Evidence:
         """Store `result` and its evidence record; returns the record (its id goes back to the agent)."""
         eid = self._id(kind, params)
@@ -96,6 +106,7 @@ class EvidenceRecorder:
             result_ref=ref,
             numbers=numbers if numbers is not None else numbers_in(result),
             links=links_in(result),
+            citable=citable,
             created_at=datetime.now(UTC),
         )
         self.artifacts.write_json(

@@ -26,3 +26,15 @@ def test_oom_rows_and_events():
         }
     ]
     assert [e["reason"] for e in out["events"]] == ["BackOff"]
+
+
+def test_scoped_by_deployment_recorded_working_set_and_window_checked():
+    import pytest
+
+    sdk = FakeSdk({})
+    run(sdk, {"deployment": "podinfo", "window_s": 900})
+    assert all('deployment="podinfo"' in q for q in sdk.queries)
+    assert any("deploy_impact:container_memory_working_set:bytes" in q for q in sdk.queries)
+    assert not any("container_memory_working_set_bytes" in q for q in sdk.queries)
+    with pytest.raises(ValueError, match="window_s"):
+        run(sdk, {"deployment": "podinfo", "window_s": 10})

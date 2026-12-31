@@ -19,6 +19,8 @@ class PlaybookError(ValueError):
 
 
 class Playbook(BaseModel):
+    """playbook.yaml: name, typed inputs and the human approver (no approver, not runnable)."""
+
     name: str
     description: str
     inputs: dict[str, str] = Field(default_factory=dict)
@@ -57,6 +59,7 @@ def _dirs(root: Path, scope: Scope) -> list[Path]:
 
 
 def resolve(root: Path, scope: Scope) -> dict[str, Playbook]:
+    """Playbooks visible in `scope`: global, then cluster, namespace and app dirs; the narrowest name wins."""
     found: dict[str, Playbook] = {}
     for d in _dirs(root, scope):
         if not d.is_dir():

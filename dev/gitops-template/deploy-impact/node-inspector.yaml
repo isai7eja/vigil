@@ -39,10 +39,11 @@ spec:
             allowPrivilegeEscalation: false
             readOnlyRootFilesystem: true
             capabilities: { drop: [ALL] }
+          # recursiveReadOnly: submounts under /sys and /var/log (cgroup fs, log volumes) stay read-only too
           volumeMounts:
-            - { name: proc, mountPath: /host/proc, readOnly: true }
-            - { name: sys, mountPath: /host/sys, readOnly: true }
-            - { name: varlog, mountPath: /host/var/log, readOnly: true }
+            - { name: proc, mountPath: /host/proc, readOnly: true, recursiveReadOnly: IfPossible }
+            - { name: sys, mountPath: /host/sys, readOnly: true, recursiveReadOnly: IfPossible }
+            - { name: varlog, mountPath: /host/var/log, readOnly: true, recursiveReadOnly: IfPossible }
             - { name: osrelease, mountPath: /host/etc/os-release, readOnly: true }
       volumes:
         - { name: proc, hostPath: { path: /proc, type: Directory } }

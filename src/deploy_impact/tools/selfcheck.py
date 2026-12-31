@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import logging
 from dataclasses import dataclass, field
+from fnmatch import fnmatchcase
 from typing import Any
 
 from kubernetes import client
@@ -49,6 +50,8 @@ FORBIDDEN_ACCESS: list[tuple[str, str, str, str]] = [
 
 @dataclass
 class SelfCheckResult:
+    """`ok` only when no rule or access review shows anything beyond read-only, non-secret access."""
+
     ok: bool
     violations: list[str] = field(default_factory=list)
     namespaces: list[str] = field(default_factory=list)
@@ -64,10 +67,10 @@ def rule_violations(rules: list[dict[str, Any]]) -> list[str]:
             continue
         if "*" in verbs or verbs - READ_VERBS:
             out.append(f"write verbs {sorted(verbs - READ_VERBS) or ['*']} on {sorted(resources)}")
-        if "*" in resources or resources & FORBIDDEN_RESOURCES:
-            out.append(
-                f"forbidden resources {sorted(resources & FORBIDDEN_RESOURCES) or ['*']} ({sorted(verbs)})"
-            )
+        # a granted resource may be a pattern ("*", "pods/*", "*/exec"): it is forbidden if it covers one
+        hit = sorted({f for res in resources for f in FORBIDDEN_RESOURCES if fnmatchcase(f, res)})
+        if hit:
+            out.append(f"forbidden resources {hit} via {sorted(resources)} ({sorted(verbs)})")
     return out
 
 
@@ -87,8 +90,8 @@ def run_selfcheck(api: client.ApiClient, namespaces: list[str]) -> SelfCheckResu
             for r in (review.status.resource_rules or [])
         ]
         violations += [f"{ns}: {v}" for v in rule_violations(rules)]
-        if review.status.incomplete:
-            log.warning("self-check rules review incomplete in %s: %s", ns, review.status.evaluation_error)
+        if review.status.incomplete:  # an authorizer could not list its rules: they are unknown, so fail
+            violations.append(f"{ns}: rules review incomplete ({review.status.evaluation_error})")
     for verb, group, resource, sub in FORBIDDEN_ACCESS:
         attrs = client.V1ResourceAttributes(
             verb=verb, group=group, resource=resource, subresource=sub or None

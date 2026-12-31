@@ -31,6 +31,8 @@ MCP_SERVER = "deploy_impact"
 
 @dataclass
 class RunResult:
+    """What one agent run produced: transcript, turns, cost and why it ended (`error` None = finished)."""
+
     transcript: str  # raw harness transcript (JSON lines); the caller stores it as an artifact
     turns: int
     cost_usd: float
@@ -39,9 +41,12 @@ class RunResult:
     model: str
     budget_exceeded: bool = False
     duration_s: float = 0.0
+    cost_estimated: bool = False  # no final result (timeout/crash): cost charged at the per-run maximum
 
 
 class AgentRunner(Protocol):
+    """Runs the agent once on a brief with the tool server described by `run_file`."""
+
     name: str
 
     def run(self, brief: dict[str, Any], run_file: Path) -> RunResult: ...
@@ -124,6 +129,7 @@ class ClaudeCliRunner:
 
     def _result(self, out: str, err: str, code: int, dur: float) -> RunResult:
         final: dict[str, Any] = {}
+        mcp_status: str | None = None
         for line in out.splitlines():
             try:
                 msg = json.loads(line)
@@ -131,15 +137,24 @@ class ClaudeCliRunner:
                 continue
             if msg.get("type") == "result":
                 final = msg
+            elif msg.get("type") == "system" and msg.get("subtype") == "init":
+                servers = {s.get("name"): s.get("status") for s in msg.get("mcp_servers") or []}
+                mcp_status = servers.get(MCP_SERVER, "missing")
         subtype = str(final.get("subtype", ""))
         budget = "budget" in subtype
         error = None
-        if code != 0 or final.get("is_error") or not final:
+        if mcp_status is not None and mcp_status != "connected":
+            # Without the tool server the agent can only answer from the brief; that is a harness failure.
+            error = f"MCP tool server {MCP_SERVER} {mcp_status}"
+        elif code != 0 or final.get("is_error") or not final:
             error = f"claude exit {code} {subtype}: {(final.get('result') or err or '')[:500]}".strip()
+        # Without a final message the real cost is unknown; charge the run maximum so the daily budget holds.
+        cost = float(final["total_cost_usd"]) if "total_cost_usd" in final else None
         return RunResult(
             transcript=out,
             turns=int(final.get("num_turns") or 0),
-            cost_usd=float(final.get("total_cost_usd") or 0.0),
+            cost_usd=cost if cost is not None else self.cfg.investigations.max_budget_usd_per_run,
+            cost_estimated=cost is None,
             error=error,
             runner=self.name,
             model=self.cfg.harness.model,
@@ -170,6 +185,7 @@ class AgentSdkRunner:
 
 
 def make_runner(cfg: Config, config_path: str) -> AgentRunner:
+    """The runner named by `harness.runner` (claude_cli locally, agent_sdk in production)."""
     return (
         ClaudeCliRunner(cfg, config_path)
         if cfg.harness.runner == "claude_cli"

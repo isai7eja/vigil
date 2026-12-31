@@ -105,11 +105,14 @@ class Investigator:
         if job is None:
             return None
         scope = Scope.model_validate(job.scope)
-        if self.store.running_investigations(Scope(cluster=scope.cluster), self.now()) > inv.max_concurrent:
-            log.info(
-                "investigation %s waits: %d running (max %d)", job.id, inv.max_concurrent, inv.max_concurrent
-            )
-            return self.store.save(job, state="queued")
+        if job.attempts > MAX_ATTEMPTS:  # claimed again after crashing runners took every attempt
+            return self._finish(job, "failed", None, None, f"no result after {MAX_ATTEMPTS} attempts")
+        running = self.store.running_investigations(Scope(cluster=scope.cluster), self.now())
+        if running > inv.max_concurrent:
+            log.info("investigation %s (%s) waits: %d running (max %d)", job.id, scope, running - 1,
+                     inv.max_concurrent)  # fmt: skip
+            # waiting for a slot is not an attempt
+            return self._requeue(job, attempts=job.attempts - 1)
         day = self.now().replace(hour=0, minute=0, second=0, microsecond=0)
         spent = self.store.investigation_cost_since(Scope(cluster=scope.cluster), day)
         if spent >= inv.daily_budget_usd:
@@ -147,7 +150,15 @@ class Investigator:
             run_file.write_text(spec.model_dump_json())
             run_file.chmod(0o600)  # holds the database URL
             log.info("investigation %s (%s) run %s starting with %s", job.id, scope, run_id, self.runner.name)
-            res = self.runner.run(brief, run_file)
+            try:
+                res = self.runner.run(brief, run_file)
+            except (
+                Exception
+            ) as e:  # a runner crash is this run's failure (recorded, retried), not the worker's
+                log.exception("investigation %s (%s) run %s: runner raised", job.id, scope, run_id)
+                res = RunResult(transcript="", turns=0, error=f"runner raised {e!r}", runner=self.runner.name,
+                                model=self.cfg.harness.model, cost_estimated=True,
+                                cost_usd=self.cfg.investigations.max_budget_usd_per_run)  # fmt: skip
         tref = self.artifacts.write_text(
             scope, "investigations", job.id, f"transcript-{run_id}.jsonl", res.transcript
         )
@@ -157,16 +168,15 @@ class Investigator:
             "prompt_version": brief["prompt_version"],
             "transcript": tref,
         }
-        job = self.store.save(
-            job, release=False, attempts=job.attempts + 1, results=[*(job.results or []), record]
-        )
+        job = self.store.save(job, release=False, results=[*(job.results or []), record])
         submitted = self._submitted(scope, job.id, run_id)
         if submitted is None:
             if res.budget_exceeded:
                 return self._finish(job, "budget_exceeded", None, res, res.error or "run budget exceeded")
             if job.attempts < MAX_ATTEMPTS and res.error:
-                log.warning("investigation %s run %s failed (%s); will retry", job.id, run_id, res.error)
-                return self.store.save(job, state="queued")
+                log.warning("investigation %s (%s) run %s failed (%s); will retry", job.id, scope, run_id,
+                            res.error)  # fmt: skip
+                return self._requeue(job)
             return self._finish(job, "failed", None, res, res.error or "agent did not call submit_findings")
         nums, links = brief_backing(brief)
         evidence = load_evidence(self.artifacts, scope, job.id, run_id)
@@ -178,6 +188,11 @@ class Investigator:
                                   v.model_dump(mode="json") | {"run_id": run_id})  # fmt: skip
         state = "published" if v.has_findings else "no_findings"
         return self._finish(job, state, v, res, None)
+
+    def _requeue(self, job: Job, **changes: Any) -> Job:
+        """Back to the queue, due again after the retry backoff."""
+        due = self.now() + timedelta(seconds=self.cfg.investigations.retry_backoff_s)
+        return self.store.save(job, state="queued", next_run_at=due, **changes)
 
     def _submitted(self, scope: Scope, job_id: str, run_id: str) -> FindingsIn | None:
         ref = next(
@@ -203,10 +218,13 @@ class Investigator:
         )
         try:
             refs = self.publish(job, v, res, charts)
-        except Exception:  # publishing must never lose the job's outcome; it is logged and the state kept
-            log.exception("investigation %s: publish failed", job.id)
+        except (
+            Exception
+        ) as e:  # publishing must never lose the job's outcome: keep the state, record the error
+            log.exception("investigation %s (%s): publish failed", job.id, scope)
+            job = self.store.save(job, error="; ".join(x for x in (error, f"publish failed: {e!r}") if x))
             refs = []
-        log.info("investigation %s → %s (%s) published %s", job.id, state, error or "ok", refs)
+        log.info("investigation %s (%s) → %s (%s) published %s", job.id, scope, state, error or "ok", refs)
         return job
 
 

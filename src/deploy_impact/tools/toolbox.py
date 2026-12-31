@@ -33,14 +33,17 @@ from deploy_impact.store.db import Job
 from deploy_impact.tools.evidence import EvidenceRecorder
 from deploy_impact.tools.findings import FindingsIn
 from deploy_impact.tools.kube import InspectorUnavailable, KubeReader, NodeInspector
-from deploy_impact.tools.kubectl import KubectlRejected, KubectlResult, check_args, redact
-from deploy_impact.tools.promql_guard import PromQLRejected, check_range, check_scope
+from deploy_impact.tools.kubectl import KubectlRejected, KubectlResult, check_args, redact, redact_obj
+from deploy_impact.tools.promql_guard import PromQLRejected, check_range, check_scope, has_value_literals
 from deploy_impact.vcs.gitrefs import GitProvider, check_ref
 
 log = logging.getLogger(__name__)
 SUBMITTED = "submitted_findings.json"
 CHART_POINTS_MAX_SERIES = 20
 NOTE_MAX_CHARS = 2000
+SANDBOX_STDOUT_CHARS = 4000
+SANDBOX_STDERR_CHARS = 2000
+AUTO_STEP_POINTS = 250  # default step = range / this, so an unspecified step gives a readable series
 SECONDS_PER_DAY = 86400.0  # matplotlib date numbers: days since its default 1970 epoch
 APP_EVENT_REASONS = sorted(KEEP_REASONS)
 
@@ -154,7 +157,8 @@ class ToolBox:
         s = self._app_scope(app)
         p = self.ctx.profiles.app_dir(s) / "notes.md"
         text = p.read_text() if p.exists() else ""
-        ev = self.ctx.recorder.record("app_notes", {"app": s.app}, {"notes": text})
+        # Notes may hold what an agent wrote earlier: readable, but never a source for numbers.
+        ev = self.ctx.recorder.record("app_notes", {"app": s.app}, {"notes": text}, citable=False)
         return {"evidence_id": ev.id, "notes": text}
 
     def list_apps(self, namespace: str | None = None) -> dict[str, Any]:
@@ -187,7 +191,11 @@ class ToolBox:
         t_start = _parse_time(start, now, t_end - timedelta(seconds=parse_duration(inv.promql_default_range)))
         try:
             span = (t_end - t_start).total_seconds()
-            step_s = parse_duration(step) if step else max(inv.promql_min_step_s, int(span // 250) or 1)
+            step_s = (
+                parse_duration(step)
+                if step
+                else max(inv.promql_min_step_s, int(span // AUTO_STEP_POINTS) or 1)
+            )
             check_scope(query, self.ctx.scope.namespace, cluster_wide, inv.cluster_wide_metric_prefixes)
             check_range(t_start, t_end, step_s, self.ctx.retention_s, inv.promql_max_points)
         except (PromQLRejected, ValueError) as e:
@@ -219,10 +227,11 @@ class ToolBox:
             "series": series,
             "summary": summary,
         }
-        numbers: list[float] = [v for r in res for _, v in r.points] + [
-            float(s[k]) for s in summary for k in ("first", "last", "min", "max", "mean")
-        ]
-        ev = self.ctx.recorder.record("promql_range", params, result, numbers=numbers)
+        # The agent sees per-series summaries, so only those are citable (not every one of up to 11k points).
+        numbers = [float(x[k]) for x in summary for k in ("first", "last", "min", "max", "mean")]
+        ev = self.ctx.recorder.record(
+            "promql_range", params, result, numbers=numbers, citable=not has_value_literals(query)
+        )
         # The agent sees the summary, not every point (the chart tool reads full series from evidence).
         return {"evidence_id": ev.id, "start": result["start"], "end": result["end"], "step_s": step_s,
                 "series": summary, "series_count": len(series)}  # fmt: skip
@@ -322,21 +331,24 @@ class ToolBox:
         if self.ctx.inspector is None:
             raise ToolError("node inspector is not deployed in this environment")
         s = self.ctx.scope
+        pods = self.ctx.kube.pod_status(s.namespace, s.app) if s.app is not None and s.namespace else []
         if s.app is not None:
-            assert s.namespace is not None
-            nodes = {p.get("node") for p in self.ctx.kube.pod_status(s.namespace, s.app)}
+            nodes = {p.get("node") for p in pods}
             if node not in nodes:
                 raise self._reject(
                     "node_inspect",
                     params,
                     f"node {node} runs no pod of {s}; nodes: {sorted(n for n in nodes if n)}",
                 )
+        if pod_uid is not None and pod_uid not in {p.get("uid") for p in pods if p.get("node") == node}:
+            # another tenant's cgroup is out of scope even on a shared node
+            raise self._reject("node_inspect", params, f"pod {pod_uid} is not a pod of {s} on {node}")
         try:
             body = self.ctx.inspector.inspect(node, command, args)
         except InspectorUnavailable as e:
             self.ctx.recorder.audit("node_inspect", {"params": params, "error": str(e)})
             raise ToolError(str(e)) from e
-        result = body.get("result", {})
+        result = redact_obj(body.get("result", {}))  # process cmdlines and logs may carry secrets
         self.ctx.recorder.audit("node_inspect", {"params": params, "identity": "node-inspector", "ok": True})
         ev = self.ctx.recorder.record("node_inspect", params, result)
         return {"evidence_id": ev.id, "node": node, "command": command, "result": result}
@@ -350,12 +362,14 @@ class ToolBox:
     def _sandbox_result(self, kind: str, params: dict[str, Any], r: SandboxResult) -> dict[str, Any]:
         self.ctx.recorder.audit(kind, {"params": params, "exit_code": r.exit_code, "killed": r.killed,
                                        "violations": r.violations, "duration_s": round(r.duration_s, 3),
-                                       "stderr_tail": redact(r.stderr[-2000:])})  # fmt: skip
+                                       "stderr_tail": redact(r.stderr[-SANDBOX_STDERR_CHARS:])})  # fmt: skip
         if not r.ok:
             reason = r.killed or "; ".join(r.violations) or (r.stderr.strip().splitlines() or ["failed"])[-1]
             raise ToolError(f"{kind} failed: {redact(reason)}")
-        ev = self.ctx.recorder.record(kind, params, r.result)
-        return {"evidence_id": ev.id, "result": r.result, "stdout": redact(r.stdout[-4000:])}
+        result = redact_obj(r.result)  # scripts can read pod specs (env values)
+        # Ad-hoc scripts are the agent's own code: their output cannot back numbers (emit(4321) would launder).
+        ev = self.ctx.recorder.record(kind, params, result, citable=kind != "adhoc_script")
+        return {"evidence_id": ev.id, "result": result, "stdout": redact(r.stdout[-SANDBOX_STDOUT_CHARS:])}
 
     def list_playbooks(self) -> dict[str, Any]:
         pbs = resolve(Path(self.ctx.cfg.investigations.playbooks_root), self.ctx.scope)

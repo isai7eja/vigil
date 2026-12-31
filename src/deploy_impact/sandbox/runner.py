@@ -23,10 +23,14 @@ from typing import Any
 from urllib.parse import urlsplit
 
 MIB = 1024 * 1024
+DEFAULT_PORTS = {"http": 80, "https": 443}
+IN_CLUSTER_ENV = ("KUBERNETES_SERVICE_HOST", "KUBERNETES_SERVICE_PORT")
 
 
 @dataclass
 class SandboxLimits:
+    """Per-run resource limits (config: investigations.sandbox_*)."""
+
     wall_s: int = 60
     cpu_s: int = 60
     memory_mib: int = 1024
@@ -47,15 +51,25 @@ class SandboxEnv:
     github_api: str = "https://api.github.com"
     k8s_server: str | None = None
 
-    def allowed_hosts(self) -> list[str]:
+    def endpoints(self) -> list[tuple[str, int]]:
+        """(host, port) pairs the SDK may connect to; nothing else is reachable from the script."""
         urls = [self.prometheus_url, self.github_api, *self.inspector_urls.values()]
         if self.k8s_server:
             urls.append(self.k8s_server)
-        return sorted({h for u in urls if (h := urlsplit(u).hostname)})
+        out = set()
+        for u in urls:
+            parts = urlsplit(u)
+            if parts.hostname:
+                out.add(
+                    (parts.hostname, parts.port or DEFAULT_PORTS.get(parts.scheme, DEFAULT_PORTS["https"]))
+                )
+        return sorted(out)
 
 
 @dataclass
 class SandboxResult:
+    """Outcome of one run; `violations` are the guard's refusals parsed from stderr."""
+
     exit_code: int
     result: Any
     stdout: str
@@ -93,7 +107,7 @@ def run_script(code: str, inputs: dict[str, Any], env: SandboxEnv, limits: Sandb
             "inspector_urls": env.inspector_urls,
             "github_repo": env.github_repo,
             "github_api": env.github_api,
-            "allowed_hosts": env.allowed_hosts(),
+            "endpoints": env.endpoints(),
             "tmp": tmp,
             "result_path": str(result_path),
             "inputs": inputs,
@@ -101,11 +115,13 @@ def run_script(code: str, inputs: dict[str, Any], env: SandboxEnv, limits: Sandb
         child_env = {"PATH": "/usr/bin:/bin", "HOME": tmp, "TMPDIR": tmp, "LANG": "C.UTF-8",
                      "PYTHONDONTWRITEBYTECODE": "1", "MPLCONFIGDIR": tmp, "NO_PROXY": "*",
                      "DEPLOY_IMPACT_SDK": json.dumps(sdk)}  # fmt: skip
+        child_env |= {k: os.environ[k] for k in IN_CLUSTER_ENV if k in os.environ}
         try:
             p = subprocess.run(  # noqa: S603  # fixed argv: our interpreter + bootstrap module + script path
                 [sys.executable, "-I", "-m", "deploy_impact.sandbox._bootstrap", str(script)],
                 cwd=tmp,
                 env=child_env,
+                stdin=subprocess.DEVNULL,
                 capture_output=True,
                 timeout=limits.wall_s,
                 preexec_fn=lambda: _limits(limits),  # noqa: PLW1509  # single-threaded caller
@@ -117,12 +133,19 @@ def run_script(code: str, inputs: dict[str, Any], env: SandboxEnv, limits: Sandb
             killed = f"wall time limit {limits.wall_s}s exceeded"
         if code_ in (-24, -9) and killed is None:  # SIGXCPU / SIGKILL from RLIMIT_CPU
             killed = f"cpu limit {limits.cpu_s}s exceeded"
-        result = json.loads(result_path.read_text()) if result_path.exists() else None
+        result, bad_result = None, None
+        if result_path.exists():
+            try:
+                result = json.loads(result_path.read_text())
+            except (json.JSONDecodeError, UnicodeDecodeError) as e:
+                bad_result = f"result.json is not valid JSON: {e}"
     stdout = out.decode(errors="replace")[: limits.output_bytes]
     stderr = err.decode(errors="replace")[-limits.output_bytes :]
     violations = [
         ln.split("SandboxViolation: ", 1)[1] for ln in stderr.splitlines() if "SandboxViolation: " in ln
     ]
+    if bad_result:
+        violations.append(bad_result)
     if len(json.dumps(result, default=str)) > limits.output_bytes:
         result, violations = None, [*violations, f"result larger than {limits.output_bytes} bytes; dropped"]
     return SandboxResult(code_, result, stdout, stderr, killed, time.monotonic() - t0, violations)

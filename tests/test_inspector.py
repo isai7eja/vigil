@@ -141,6 +141,30 @@ def test_selfcheck_flags_write_verbs_secrets_and_exec():
     assert len(bad) >= 4 and any("patch" in b for b in bad) and any("secrets" in b for b in bad)
 
 
+@pytest.mark.parametrize("pattern", ["pods/*", "*/exec", "*/*", "serviceaccounts/*", "secret*"])
+def test_selfcheck_catches_wildcard_subresources(pattern):
+    assert rule_violations([{"verbs": ["get"], "resources": [pattern]}]), pattern
+
+
+def test_selfcheck_fails_on_incomplete_rules_review(monkeypatch):
+    from types import SimpleNamespace
+
+    from deploy_impact.tools import selfcheck
+
+    status = SimpleNamespace(resource_rules=[], incomplete=True, evaluation_error="webhook authorizer")
+
+    class Authz:
+        def create_self_subject_rules_review(self, body):
+            return SimpleNamespace(status=status)
+
+        def create_self_subject_access_review(self, body):
+            return SimpleNamespace(status=SimpleNamespace(allowed=False))
+
+    monkeypatch.setattr(selfcheck.client, "AuthorizationV1Api", lambda api: Authz())
+    r = selfcheck.run_selfcheck(None, ["demo"])
+    assert not r.ok and any("incomplete" in v for v in r.violations)
+
+
 class FakeInspector:
     def __init__(self):
         self.calls = []
@@ -160,3 +184,28 @@ def test_node_inspect_tool_is_limited_to_the_apps_nodes(box):  # noqa: F811  # p
     assert box.ctx.inspector.calls == [("worker-1", "pressure", {})]
     kinds = [a.rsplit("_", 1)[-1] for a in box.ctx.artifacts.list(SCOPE, "investigations", "inv-1/audit")]
     assert kinds == ["inspect.json", "rejected.json"]
+
+
+def test_node_inspect_cgroup_only_for_the_apps_pods(box):  # noqa: F811  # pytest fixture
+    box.ctx.inspector = FakeInspector()
+    mine = "11111111-2222-3333-4444-555555555555"
+    box.ctx.kube.pod_status = lambda ns, dep: [{"pod": "podinfo-abc", "node": "worker-1", "uid": mine}]
+    box.node_inspect("worker-1", "cgroup", pod_uid=mine)
+    with pytest.raises(ToolError, match="is not a pod of"):
+        box.node_inspect("worker-1", "cgroup", pod_uid="99999999-2222-3333-4444-555555555555")
+    assert len(box.ctx.inspector.calls) == 1
+
+
+def test_log_tail_reads_only_the_end_of_large_files(tmp_path, monkeypatch):
+    from deploy_impact.inspector import reader
+
+    monkeypatch.setattr(reader, "TAIL_SCAN_BYTES", 64)
+    log = tmp_path / "var/log"
+    log.mkdir(parents=True)
+    (log / "kubelet.log").write_text("".join(f"line {i:04d}\n" for i in range(1000)))
+    out = reader.HostReader(tmp_path).kubelet_log(lines=3)
+    assert out["lines"] == ["line 0997", "line 0998", "line 0999"]
+    assert all(
+        ln.startswith("line ") and len(ln) == 9
+        for ln in reader.HostReader(tmp_path).kubelet_log(lines=50)["lines"]
+    )

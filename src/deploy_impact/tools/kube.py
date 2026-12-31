@@ -6,15 +6,42 @@ than kubectl text. The ApiClient is built from the agent kubeconfig, never from 
 
 from __future__ import annotations
 
+import os
 from collections.abc import Callable
 from datetime import datetime
+from pathlib import Path
 from typing import Any, Protocol
 
 import httpx
 from kubernetes import client, config
 
+SA_TOKEN = "/var/run/secrets/kubernetes.io/serviceaccount/token"
+
+
+class AgentIdentityMissing(RuntimeError):
+    """Neither an agent kubeconfig nor an in-cluster ServiceAccount: agent tools refuse to start."""
+
+
+def agent_kubeconfig(configured: str | None) -> str | None:
+    """Resolve the agent identity, failing closed.
+
+    Returns the kubeconfig path, or None for the in-cluster ServiceAccount (the tool-server pod runs as the
+    agent SA, decision 0034). Never falls back to a default kubeconfig, which is usually an admin identity.
+    """
+    if configured:
+        if not Path(configured).is_file():
+            raise AgentIdentityMissing(f"agent kubeconfig {configured} does not exist")
+        return configured
+    if os.environ.get("KUBERNETES_SERVICE_HOST") and Path(SA_TOKEN).is_file():
+        return None
+    raise AgentIdentityMissing(
+        "no agent identity: set investigations.agent_kubeconfig or run in-cluster as the agent ServiceAccount"
+    )
+
 
 class KubeReader(Protocol):
+    """Structured, read-only views the agent tools need (fakes in tests, AgentKubeReader live)."""
+
     def rollout_history(self, namespace: str, deployment: str) -> list[dict[str, Any]]: ...
     def pod_status(self, namespace: str, deployment: str) -> list[dict[str, Any]]: ...
 
@@ -31,6 +58,7 @@ class AgentKubeReader:
     """
 
     def __init__(self, kubeconfig: str | None):
+        kubeconfig = agent_kubeconfig(kubeconfig)
         if kubeconfig:
             api = config.new_client_from_config(config_file=kubeconfig)  # type: ignore[no-untyped-call]  # unannotated
         else:
@@ -94,6 +122,7 @@ class AgentKubeReader:
             pods.append(
                 {
                     "pod": p.metadata.name,
+                    "uid": p.metadata.uid,
                     "replicaset": next(iter(owners & rs_names)),
                     "phase": p.status.phase if p.status else None,
                     "node": p.spec.node_name,
@@ -144,6 +173,8 @@ class HttpNodeInspector:
 
 
 def inspector_resolver(reader: AgentKubeReader, namespace: str, label: str) -> Callable[[str], str | None]:
+    """node name -> pod IP of the node-inspector DaemonSet pod on that node (None if there is none)."""
+
     def resolve(node: str) -> str | None:
         pods = reader.core.list_namespaced_pod(
             namespace, label_selector=label, field_selector=f"spec.nodeName={node}"
