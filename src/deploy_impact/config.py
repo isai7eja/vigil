@@ -348,6 +348,32 @@ class DevCfg(Strict):
     time_scale: float = 1.0
 
 
+class SlackCfg(Strict):
+    """Inbound Slack (thread replies and reactions). Outbound posting is configured under `publishers`."""
+
+    signing_secret_env: str = "SLACK_SIGNING_SECRET"  # unset → /slack/events answers 503 (fail closed)
+    max_event_age_s: int = Field(
+        default=300, gt=0
+    )  # Slack's replay window: older signed requests are refused
+    max_body_bytes: int = Field(default=64_000, gt=0)  # checked before the signature is computed
+    # Slack retries a delivery for about an hour; event ids are remembered comfortably longer, then pruned
+    event_keep_s: int = Field(default=86_400, gt=0)
+    max_follow_ups_per_thread: int = Field(default=3, ge=1)
+    max_question_chars: int = Field(default=2000, ge=1)
+    positive_reactions: list[str] = Field(
+        default_factory=lambda: ["+1", "thumbsup", "white_check_mark", "heavy_check_mark"]
+    )
+    negative_reactions: list[str] = Field(default_factory=lambda: ["-1", "thumbsdown", "x"])
+    feedback_history: int = Field(default=50, ge=1)  # votes kept per fingerprint, timeline entries per job
+
+    @model_validator(mode="after")
+    def _reactions_disjoint(self) -> SlackCfg:
+        both = set(self.positive_reactions) & set(self.negative_reactions)
+        if both:
+            raise ValueError(f"reactions both positive and negative: {sorted(both)}")
+        return self
+
+
 class Config(Strict):
     cluster: str
     narrator: Literal["template", "claude_code", "api"] = "template"
@@ -368,6 +394,7 @@ class Config(Strict):
     git: GitCfg = Field(default_factory=GitCfg)
     publishers: dict[str, PublisherCfg] = Field(default_factory=dict)
     events: EventsCfg = Field(default_factory=EventsCfg)
+    slack: SlackCfg = Field(default_factory=SlackCfg)
     dev: DevCfg = Field(default_factory=DevCfg)
 
     @field_validator("image_sha_regex")

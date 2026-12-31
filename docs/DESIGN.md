@@ -1,5 +1,8 @@
 # deploy-impact — design (Phase 5)
 
+> **Historical.** This is the early design (deploy reviews and reports only). For the current system (scan,
+> flags, investigations, Slack, identities) read [`ARCHITECTURE.md`](ARCHITECTURE.md) first.
+
 Written from plan.md Section 2 plus the Phase 4 findings (`docs/findings.md`). The code follows this document;
 where they differ, the code and `docs/decisions/` win and this file must be updated.
 

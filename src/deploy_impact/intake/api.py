@@ -1,18 +1,23 @@
-"""Intake API (FastAPI): Argo CD Notifications webhook, CI `POST /deploys`, read-only job views."""
+"""Intake API (FastAPI): Argo CD Notifications webhook, CI `POST /deploys`, Alertmanager `POST /alerts`,
+Slack `POST /slack/events`, read-only job views."""
 
 from __future__ import annotations
 
 import logging
 import os
+import time
 from datetime import UTC, datetime
 from typing import Any
 
-from fastapi import FastAPI, Header, HTTPException
-from pydantic import BaseModel
+from fastapi import FastAPI, Header, HTTPException, Request
+from pydantic import BaseModel, ValidationError
+from starlette.concurrency import run_in_threadpool
 
 from deploy_impact.detector.dispatch import FlagDispatcher
 from deploy_impact.detector.flags import flag_from_alert, resolution_from_alert
 from deploy_impact.scheduler.engine import Engine
+from deploy_impact.slack.signature import SlackAuthError, verify
+from deploy_impact.slack.threads import SlackEnvelope, handle_event
 
 log = logging.getLogger(__name__)
 
@@ -57,6 +62,20 @@ def _check_token(token: str | None) -> None:
     want = os.environ.get("INTAKE_TOKEN")
     if want and token != f"Bearer {want}":
         raise HTTPException(401, "bad token")
+
+
+async def _read_capped(request: Request, limit: int) -> bytes:
+    """The raw body, refused (413) as soon as it exceeds `limit`: before hashing anything an unsigned caller
+    sends, whether or not it declared a Content-Length (chunked bodies are counted while streaming)."""
+    declared = request.headers.get("Content-Length")
+    if declared is not None and not (declared.isascii() and declared.isdigit() and int(declared) <= limit):
+        raise HTTPException(413, "body too large")
+    body = bytearray()
+    async for chunk in request.stream():
+        body += chunk
+        if len(body) > limit:
+            raise HTTPException(413, "body too large")
+    return bytes(body)
 
 
 def make_app(engine: Engine, dispatcher: FlagDispatcher | None = None) -> FastAPI:
@@ -142,6 +161,43 @@ def make_app(engine: Engine, dispatcher: FlagDispatcher | None = None) -> FastAP
             )
         log.info("alertmanager %s → %s", a.status, out)
         return {"results": out}
+
+    @app.post("/slack/events")
+    async def slack_events(request: Request) -> dict[str, Any]:
+        """Slack Events API: thread replies → follow-up investigations, reactions → feedback.
+
+        Fails closed: without a signing secret configured the endpoint answers 503; unsigned, stale or
+        wrongly signed requests get 401. Slack needs an answer within 3s, so this only records and enqueues.
+        """
+        cfg = engine.cfg.slack
+        secret = os.environ.get(cfg.signing_secret_env)
+        if not secret:
+            raise HTTPException(503, "Slack signing secret not configured")
+        body = await _read_capped(request, cfg.max_body_bytes)
+        try:
+            verify(
+                secret,
+                request.headers.get("X-Slack-Request-Timestamp"),
+                request.headers.get("X-Slack-Signature"),
+                body,
+                time.time(),
+                cfg.max_event_age_s,
+            )
+        except SlackAuthError as e:
+            log.warning("slack request refused: %s", e)
+            raise HTTPException(401, str(e)) from None
+        try:
+            envelope = SlackEnvelope.model_validate_json(body)
+        except ValidationError:
+            raise HTTPException(400, "body is not a Slack Events API object") from None
+        if envelope.type == "url_verification":
+            return {"challenge": envelope.challenge}
+        if envelope.type != "event_callback":
+            return {"outcome": "ignored"}
+        # handle_event does blocking DB work: off the event loop, so other requests are not stalled
+        outcome = await run_in_threadpool(handle_event, engine.cfg, engine.store, envelope, datetime.now(UTC))
+        log.info("slack %s %s → %s", envelope.event_id, (envelope.event or {}).get("type"), outcome)
+        return {"outcome": outcome}
 
     @app.get("/jobs")
     def list_jobs(limit: int = 50, type: str | None = None) -> list[dict[str, Any]]:

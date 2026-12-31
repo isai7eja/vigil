@@ -330,7 +330,7 @@ def cmd_investigate(args: argparse.Namespace) -> int:
         runner,
         Endpoints(db, args.prometheus or cfg.metrics.url, args.config),
         selfcheck=selfcheck,
-        publish=file_publisher(cfg, artifacts),
+        publish=file_publisher(cfg, artifacts, Store(db)),
     )
     owner = f"investigator@{socket.gethostname()}"
     told: str | None = None

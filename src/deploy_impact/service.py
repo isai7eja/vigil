@@ -20,6 +20,7 @@ from deploy_impact.detector.flags import Flag
 from deploy_impact.events.source import select_event_source
 from deploy_impact.metrics.source import PrometheusSource
 from deploy_impact.scheduler.engine import Engine, K8sClusterView
+from deploy_impact.slack.threads import prune as prune_slack
 from deploy_impact.store.db import Store
 
 log = logging.getLogger(__name__)
@@ -193,6 +194,7 @@ def scan_loop(engine: Engine) -> None:
                     # streaks of Deployments no longer scanned (deleted apps) stop being updated
                     + store.kv_delete_prefix_older("scan:", now - SCAN_SLOT_KEEP)
                     + store.kv_delete_prefix_older("profile-slot:", now - SCAN_SLOT_KEEP)
+                    + prune_slack(engine.cfg, store, now)
                 )
                 log.info("housekeeping: %s expired artifacts, %s stale kv keys removed", removed, kv)
                 last_cleanup = now

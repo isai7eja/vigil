@@ -28,7 +28,10 @@ spec:
           image: deploy-impact:IMAGE_TAG
           imagePullPolicy: Never
           args: [--config, /config/tasks.kind.yaml, serve, api]
-          envFrom: [{ secretRef: { name: deploy-impact-db } }]
+          # The Slack signing secret is optional: without it the Slack endpoint refuses every request.
+          envFrom:
+            - { secretRef: { name: deploy-impact-db } }
+            - { secretRef: { name: deploy-impact-slack, optional: true } }
           env: &env
             - { name: NARRATOR_PROMPT_FILE, value: /config/narrator_prompt.md }
             - { name: LOG_LEVEL, value: INFO }

@@ -126,9 +126,9 @@ def test_published_with_only_validated_findings_and_block_kit(setup):
         and "75 MiB" not in text
         and "charts/01.png" in json.dumps(msg["attachments_to_upload"])
     )
-    assert runner.briefs[0]["facts"] == {"value": 31.2} and runner.briefs[0]["prompt_version"] == "2"
+    assert runner.briefs[0]["facts"] == {"value": 31.2} and runner.briefs[0]["prompt_version"] == "3"
     rec = store.get(job.id).results[0]
-    assert rec["cost_usd"] == 0.02 and rec["prompt_version"] == "2" and rec["transcript"].endswith(".jsonl")
+    assert rec["cost_usd"] == 0.02 and rec["prompt_version"] == "3" and rec["transcript"].endswith(".jsonl")
 
 
 def test_no_valid_findings_means_no_findings(setup):
@@ -298,7 +298,7 @@ def test_brief_and_prompt_version():
     from deploy_impact.harness.brief import build_brief, prompt_version
 
     b = build_brief(_flag(), "job-1", prompt_version((ROOT / "config/prompts/investigator.md").read_text()))
-    assert b["prompt_version"] == "2" and b["scope"]["app"] == "podinfo" and "oom-timeline" in b["playbooks"]
+    assert b["prompt_version"] == "3" and b["scope"]["app"] == "podinfo" and "oom-timeline" in b["playbooks"]
     assert datetime.fromisoformat(b["observed_at"]) == NOW.astimezone(UTC)
 
 

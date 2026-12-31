@@ -341,24 +341,53 @@ class Store:
             return j
 
     def append_investigation_timeline(
-        self, scope: Scope, fingerprint: str, entry: dict[str, Any], lookback: int = 20
+        self,
+        scope: Scope,
+        fingerprint: str,
+        entry: dict[str, Any],
+        lookback: int = 20,
+        job_id: str | None = None,
+        keep_of_event: int | None = None,
     ) -> str | None:
-        """Append `entry` to the newest investigation of `fingerprint` in `scope` (spec.timeline); its id or None.
+        """Append `entry` to spec.timeline of the newest investigation of `fingerprint` in `scope`, or of
+        `job_id` (still required to be in `scope` with that fingerprint); returns its id or None.
 
-        Only spec is written, so a concurrent investigator saving state or results is not overwritten.
+        `keep_of_event` caps entries with the same `event` (oldest dropped), so repeated signals such as
+        reaction add/remove cannot grow the row without bound. Only spec is written, so a concurrent
+        investigator saving state or results is not overwritten.
         """
         with self.Session() as s, s.begin():
-            q = select(Job).where(Job.type == "investigation")
-            q = _job_scope(q, scope).order_by(Job.created_at.desc()).limit(lookback)
+            q = _job_scope(select(Job).where(Job.type == "investigation"), scope)
+            if job_id is not None:
+                q = q.where(Job.id == job_id)
+            else:
+                q = q.order_by(Job.created_at.desc()).limit(lookback)
             if self.is_pg:
                 q = q.with_for_update(skip_locked=False)
             j = next((x for x in s.scalars(q) if (x.spec or {}).get("fingerprint") == fingerprint), None)
             if j is None:
                 return None
             spec = dict(j.spec or {})
-            spec["timeline"] = [*spec.get("timeline", []), entry]
+            timeline = [*spec.get("timeline", []), entry]
+            if keep_of_event is not None:
+                same = [i for i, e in enumerate(timeline) if e.get("event") == entry.get("event")]
+                drop = set(same[: max(0, len(same) - keep_of_event)])
+                timeline = [e for i, e in enumerate(timeline) if i not in drop]
+            spec["timeline"] = timeline
             j.spec = spec
             return j.id
+
+    def merge_spec(self, job_id: str, updates: dict[str, Any]) -> Job:
+        """Set top-level spec keys under the row lock, keeping everything else (e.g. timeline entries
+        appended concurrently)."""
+        with self.Session() as s, s.begin():
+            j = s.get(Job, job_id, with_for_update=self.is_pg)
+            if j is None:
+                raise LookupError(job_id)
+            j.spec = dict(j.spec or {}) | updates
+            s.flush()
+            s.refresh(j)
+            return j
 
     def running_investigations(self, scope: Scope, now: datetime | None = None) -> int:
         """Investigations in `scope` (normally the cluster) held by a live lease: the concurrency budget."""

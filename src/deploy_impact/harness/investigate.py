@@ -26,6 +26,7 @@ from deploy_impact.detector.flags import Flag
 from deploy_impact.harness.brief import build_brief, prompt_version
 from deploy_impact.harness.runner import AgentRunner, RunResult
 from deploy_impact.scope import Scope
+from deploy_impact.slack.threads import feedback_of, record_message
 from deploy_impact.store.db import Job, Store
 from deploy_impact.tools.evidence import load_evidence
 from deploy_impact.tools.findings import FindingsIn, ValidatedFindings, brief_backing, validate_findings
@@ -171,7 +172,8 @@ class Investigator:
         prompt = Path(self.cfg.harness.system_prompt).read_text()
         run_id = f"run-{uuid.uuid4().hex[:10]}"
         started = self.now()
-        brief = build_brief(flag, job.id, prompt_version(prompt), links=job.spec.get("links") or {})
+        brief = build_brief(flag, job.id, prompt_version(prompt), links=job.spec.get("links") or {},
+                            follow_up=self._follow_up_context(job, scope), feedback=self._feedback(job))  # fmt: skip
         self.artifacts.write_json(scope, "investigations", job.id, "brief.json", brief)
         spec = RunSpec(
             job_id=job.id,
@@ -230,6 +232,30 @@ class Investigator:
         due = self.now() + timedelta(seconds=self.cfg.investigations.retry_backoff_s)
         return self.store.save(job, state="queued", next_run_at=due, **changes)
 
+    def _follow_up_context(self, job: Job, scope: Scope) -> dict[str, Any] | None:
+        """Question + the previous investigation's validated findings (context for a follow-up run)."""
+        fu = (job.spec or {}).get("follow_up")
+        if not fu:
+            return None
+        parent = str(fu["parent_job_id"])
+        ref = next((r for r in self.artifacts.list(scope, "investigations", parent) if r.endswith("/findings.json")),
+                   None)  # fmt: skip
+        prev = json.loads(self.artifacts.read_bytes(ref)) if ref else {}
+        return {
+            "question": fu["question"],
+            "parent_job_id": parent,
+            "previous_summary": prev.get("summary"),
+            "previous_findings": [
+                {"claim": f["claim"], "severity": f["severity"]} for f in prev.get("findings", [])
+            ],
+            "previous_next_steps": prev.get("next_steps", []),
+        }
+
+    def _feedback(self, job: Job) -> dict[str, Any] | None:
+        """Vote counts on earlier investigations of this fingerprint (who voted is not passed on)."""
+        fp = (job.spec or {}).get("fingerprint")
+        return feedback_of(self.store, str(fp)) if fp else None
+
     def _submitted(self, scope: Scope, job_id: str, run_id: str) -> FindingsIn | None:
         ref = next(
             (r for r in self.artifacts.list(scope, "investigations", job_id) if r.endswith("/" + SUBMITTED)),
@@ -264,9 +290,19 @@ class Investigator:
         return job
 
 
-def file_publisher(cfg: Config, artifacts: ArtifactStore) -> Publish:
-    """Dev publisher: Block Kit JSON next to the investigation, plus a markdown copy via the file publisher."""
-    from deploy_impact.publish.blockkit import render
+def file_publisher(
+    cfg: Config,
+    artifacts: ArtifactStore,
+    store: Store | None = None,
+    now: Callable[[], datetime] = lambda: datetime.now(UTC),
+) -> Publish:
+    """Dev publisher: Block Kit JSON next to the investigation, plus a markdown copy via the file publisher.
+
+    With a store, the message gets a Slack-style `ts` and its thread is recorded, so replies and reactions in
+    that thread reach this investigation. A follow-up is rendered as a reply in its parent's thread. A real
+    Slack poster would record the `ts` returned by chat.postMessage instead of a generated one.
+    """
+    from deploy_impact.publish.blockkit import ANSWERED_STATES, render
     from deploy_impact.publish.publishers import make_publishers
 
     def publish(job: Job, v: ValidatedFindings | None, run: RunResult | None, charts: list[str]) -> list[str]:
@@ -279,7 +315,16 @@ def file_publisher(cfg: Config, artifacts: ArtifactStore) -> Publish:
             or cfg.defaults.namespace_slack_channels.get(scope.namespace or "")
             or cfg.defaults.slack_channel
         )
-        msg = render(job, v, run, charts, channel)
+        thread = dict((job.spec or {}).get("slack") or {})
+        channel = thread.get("channel", channel)
+        msg = render(job, v, run, charts, channel, thread_ts=thread.get("thread_ts"))
+        if store is not None:
+            msg["ts"] = f"{now().timestamp():.6f}"
+            # reactions on this message → this job; replies in its thread continue from this job
+            record_message(store, job, channel, msg["ts"], thread.get("thread_ts"),
+                           answered=job.state in ANSWERED_STATES)  # fmt: skip
+            if not thread.get("thread_ts"):
+                job = store.merge_spec(job.id, {"slack": {"channel": channel, "thread_ts": msg["ts"]}})
         refs = [artifacts.write_json(scope, "investigations", job.id, "slack_message.json", msg)]
         lines = [f"# {msg['text']}", ""]
         if v is not None:

@@ -229,6 +229,11 @@ def validate_findings(
     )
 
 
+# A human's question, earlier findings and feedback are context: the agent must re-check them with tools.
+UNCITABLE_BRIEF_KEYS = {"follow_up", "feedback"}
+
+
 def brief_backing(brief: dict[str, object]) -> tuple[list[float], list[str]]:
-    """Numbers and links the brief already contains (citable without a tool call)."""
-    return numbers_in(brief), links_in(brief)
+    """Numbers and links the brief's detector facts contain (citable without a tool call)."""
+    citable = {k: v for k, v in brief.items() if k not in UNCITABLE_BRIEF_KEYS}
+    return numbers_in(citable), links_in(citable)

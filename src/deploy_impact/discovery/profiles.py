@@ -50,7 +50,7 @@ def environment_profile(
             "retention_s": retention_s,
             "scrape_interval_s_by_job": intervals,
         },
-        "section4_metrics_present": present,
+        "metric_rule_inputs_present": present,
         "missing_metrics": sorted(k for k, v in present.items() if not v),
         "recorded_series": recorded,
         "recording_rules_loaded": bool(recorded),

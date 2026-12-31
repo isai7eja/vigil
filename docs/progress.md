@@ -42,19 +42,23 @@ Plan: `plan.md` (Revision 3.1). Decisions made while working alone: `docs/decisi
 | 8.7 Evidence validator | done | fabricated number + unbacked claim dropped (test); unit-aware matching (0030) |
 | 8.8 Prompt | done | `config/prompts/investigator.md` v2 (metric rules, recorded-series labels, citability), version recorded per run |
 | 8.9 Slack (files) | done | Block Kit JSON → `slack_message.json` + markdown; no Slack API calls (0026) |
-| 8.10 Two-way Slack | not started | later slice per plan |
+| 8.10 Two-way Slack | done | signed `/slack/events`; thread reply → follow-up in the same thread; reactions → per-user votes per fingerprint in later briefs; dev simulator, no real Slack (0038) |
+| Agent identity in-cluster | done | `deploy-impact-investigator` as SA `deploy-impact-agent`, self-check, NetworkPolicy; live 403s (0034 option B) |
+| Daily digest | done | `daily-digest` report: info signals per app/family/signal + investigations summary with cost; run live in-cluster |
+| Explainer docs | done | `README.md`, `docs/EXPLAINING-IT.md`, `docs/ARCHITECTURE.md`, `docs/FAILURE-MODES.md`, branch READMEs |
 | 8 hardening | done | all code-reviewer (16) and PromQL-reviewer (7) MUSTs fixed with regression tests; sandbox re-verified live (0037) |
 | Trigger funnel | done | severity, memory forecast alert, opt-in team alerts, timelines, `send_resolved`, rollout hold (0036); live on kind |
 | 9 Scenarios | partial | leak → OOM alert + scan dedupe → 2 real investigations found the flag cause; team alert fire/resolve; deploy train → one batch review. See `docs/TESTING-REPORT.md` |
 
 ## Next
 
-APPROVAL GATE 3: review `docs/DECISIONS-FOR-REVIEW.md` and `docs/TESTING-REPORT.md`. Then: digest report for info
-flags, silences / SLO burn / HPA / node pressure triggers, two-way Slack, production agent identity (0034).
+APPROVAL GATE 3: review `docs/DECISIONS-FOR-REVIEW.md` and `docs/TESTING-REPORT.md`. Then: silences / SLO burn / HPA /
+node pressure triggers; a real Slack poster; option C of 0034 if the security review prefers it; the 24h noise baseline.
 
 ## Open problems
 
 - 24h noise baseline not run (cluster has existed for ~1.5h).
 - Feature flags: podinfo ≥ 3.1.0 reads ConfigMap `podinfo-flags` (`dev/flags.sh leak|cpu on|off`), no deploy needed.
-- Production agent identity for the in-cluster tool server (decision 0034) not implemented.
+- No agent runtime in the cluster (no API key, no `claude` CLI in the image), so in-cluster investigations stay queued;
+  run them from the laptop investigator.
 - The agent kubeconfig (`dev/agent-kubeconfig.sh 2h`) is short-lived; re-create it before a local investigator run.

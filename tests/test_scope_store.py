@@ -20,7 +20,7 @@ from tests.conftest import T
 OPERATIONAL = {
     "get", "insert_job", "find_active", "list_jobs", "claim_due", "save", "transition_if_active", "count_jobs",
     "kv_get", "kv_set", "kv_update", "kv_delete", "kv_claim", "kv_delete_prefix_older", "upsert_event", "prune_events",
-    "claim_investigation",
+    "claim_investigation", "merge_spec",  # by job id, like save
 }  # fmt: skip
 
 

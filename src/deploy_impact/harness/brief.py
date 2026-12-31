@@ -7,6 +7,10 @@ from typing import Any
 from deploy_impact.detector.flags import Flag
 
 TASK = "Explain the cause, assess the impact, recommend next steps. Finish with submit_findings."
+FOLLOW_UP_TASK = (
+    "Answer the follow-up question from the investigation's Slack thread, using fresh tool evidence. "
+    "The previous findings are context, not evidence. Finish with submit_findings."
+)
 PLAYBOOK_HINTS: dict[str, list[str]] = {
     "memory": ["memory-growth-per-version", "oom-timeline"],  # memory_forecast and oom_burst both land here
     "cpu": ["cpu-per-request-by-endpoint", "throttling-vs-limits"],
@@ -16,10 +20,19 @@ PLAYBOOK_HINTS: dict[str, list[str]] = {
 
 
 def build_brief(
-    flag: Flag, job_id: str, prompt_version: str, links: dict[str, str] | None = None
+    flag: Flag,
+    job_id: str,
+    prompt_version: str,
+    links: dict[str, str] | None = None,
+    follow_up: dict[str, Any] | None = None,
+    feedback: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
-    """Structured brief. `facts` are the detector's numbers verbatim; the agent may cite them."""
-    return {
+    """Structured brief. `facts` are the detector's numbers verbatim; the agent may cite them.
+
+    `follow_up` (question from Slack + previous findings) and `feedback` (reactions on earlier
+    investigations of this fingerprint) are context only: the validator never accepts numbers from them.
+    """
+    brief = {
         "job_id": job_id,
         "prompt_version": prompt_version,
         "trigger": flag.trigger,
@@ -33,8 +46,13 @@ def build_brief(
         "parent_job_id": flag.parent_job_id,
         "links": links or {},
         "playbooks": PLAYBOOK_HINTS.get(flag.family, []),
-        "task": TASK,
+        "task": FOLLOW_UP_TASK if follow_up else TASK,
     }
+    if follow_up:
+        brief["follow_up"] = follow_up
+    if feedback:
+        brief["feedback"] = feedback
+    return brief
 
 
 def prompt_version(prompt_text: str) -> str:
