@@ -1,0 +1,161 @@
+# deploy-impact recording + alert rules (plan 2.15). Deployed by Argo CD with the service, never created by
+# the service or the agent. The Section 4 metric rules are applied here once; scans, reviews and
+# right-sizing read the deploy_impact:* series so every consumer gets identical numbers.
+apiVersion: monitoring.coreos.com/v1
+kind: PrometheusRule
+metadata:
+  name: deploy-impact
+  namespace: deploy-impact
+  labels: { app.kubernetes.io/part-of: deploy-impact }
+spec:
+  groups:
+    - name: deploy-impact
+      interval: 1m
+      rules:
+        # Joins, computed once. Pod → ReplicaSet → Deployment via owners, never pod-name prefixes.
+        - record: deploy_impact:pod_deployment:info
+          expr: |
+            max by (namespace, pod, deployment) (
+                max by (namespace, pod, replicaset) (
+                  label_replace(kube_pod_owner{owner_kind="ReplicaSet"}, "replicaset", "$1", "owner_name", "(.+)")
+                )
+              * on (namespace, replicaset) group_left (deployment)
+                max by (namespace, replicaset, deployment) (
+                  label_replace(kube_replicaset_owner{owner_kind="Deployment"}, "deployment", "$1", "owner_name", "(.+)")
+                )
+            )
+        # image = the image as written in the pod spec (kube-state-metrics `image_spec`), e.g. demo/podinfo:v1.0.0-ad89eda
+        - record: deploy_impact:pod_container_image:info
+          expr: |
+            max by (namespace, pod, container, image) (
+              label_replace(kube_pod_container_info{container!=""}, "image", "$1", "image_spec", "(.+)")
+            )
+
+        # Per container, labelled namespace, deployment, pod, container, image.
+        - record: deploy_impact:container_cpu:rate5m
+          expr: |
+            sum by (namespace, pod, container) (
+              rate(container_cpu_usage_seconds_total{container!="", container!="POD"}[5m])
+            )
+            * on (namespace, pod) group_left (deployment) deploy_impact:pod_deployment:info
+            * on (namespace, pod, container) group_left (image) deploy_impact:pod_container_image:info
+        - record: deploy_impact:container_memory_working_set:bytes
+          expr: |
+            max by (namespace, pod, container) (
+              container_memory_working_set_bytes{container!="", container!="POD"}
+            )
+            * on (namespace, pod) group_left (deployment) deploy_impact:pod_deployment:info
+            * on (namespace, pod, container) group_left (image) deploy_impact:pod_container_image:info
+        - record: deploy_impact:container_throttling:ratio5m
+          expr: |
+            (
+                sum by (namespace, pod, container) (rate(container_cpu_cfs_throttled_periods_total{container!="", container!="POD"}[5m]))
+              / sum by (namespace, pod, container) (rate(container_cpu_cfs_periods_total{container!="", container!="POD"}[5m]))
+            )
+            * on (namespace, pod) group_left (deployment) deploy_impact:pod_deployment:info
+            * on (namespace, pod, container) group_left (image) deploy_impact:pod_container_image:info
+
+        # Per Deployment and image.
+        - record: deploy_impact:deployment_cpu:sum
+          expr: sum by (namespace, deployment, image) (deploy_impact:container_cpu:rate5m)
+        - record: deploy_impact:deployment_memory:sum
+          expr: sum by (namespace, deployment, image) (deploy_impact:container_memory_working_set:bytes)
+        - record: deploy_impact:deployment_pods:count
+          expr: count by (namespace, deployment, image) (group by (namespace, deployment, image, pod) (deploy_impact:container_memory_working_set:bytes))
+        - record: deploy_impact:deployment_resource_requests:sum
+          expr: |
+            sum by (namespace, deployment, resource) (
+              kube_pod_container_resource_requests * on (namespace, pod) group_left (deployment) deploy_impact:pod_deployment:info
+            )
+        - record: deploy_impact:deployment_resource_limits:sum
+          expr: |
+            sum by (namespace, deployment, resource) (
+              kube_pod_container_resource_limits * on (namespace, pod) group_left (deployment) deploy_impact:pod_deployment:info
+            )
+
+        # Traffic from ingress-nginx. Assumption: backend Service name == Deployment name (decision 0012).
+        - record: deploy_impact:deployment_requests:rate5m
+          expr: |
+            sum by (namespace, deployment) (
+              label_replace(label_replace(
+                rate(nginx_ingress_controller_requests[5m]),
+                "namespace", "$1", "exported_namespace", "(.+)"), "deployment", "$1", "exported_service", "(.+)")
+            )
+        - record: deploy_impact:deployment_errors:rate5m
+          expr: |
+            sum by (namespace, deployment) (
+              label_replace(label_replace(
+                rate(nginx_ingress_controller_requests{status=~"5.."}[5m]),
+                "namespace", "$1", "exported_namespace", "(.+)"), "deployment", "$1", "exported_service", "(.+)")
+            )
+        - record: deploy_impact:deployment_error_ratio:5m
+          expr: |
+            (deploy_impact:deployment_errors:rate5m or deploy_impact:deployment_requests:rate5m * 0)
+            / deploy_impact:deployment_requests:rate5m
+        - record: deploy_impact:deployment_latency_p95:5m
+          expr: |
+            histogram_quantile(0.95, sum by (namespace, deployment, le) (
+              label_replace(label_replace(
+                rate(nginx_ingress_controller_request_duration_seconds_bucket[5m]),
+                "namespace", "$1", "exported_namespace", "(.+)"), "deployment", "$1", "exported_service", "(.+)")
+            ))
+        - record: deploy_impact:deployment_cpu_per_request:ratio
+          expr: |
+            sum by (namespace, deployment) (deploy_impact:deployment_cpu:sum)
+            / deploy_impact:deployment_requests:rate5m
+        - record: deploy_impact:deployment_memory_per_request:ratio
+          expr: |
+            sum by (namespace, deployment) (deploy_impact:deployment_memory:sum)
+            / deploy_impact:deployment_requests:rate5m
+
+        - record: deploy_impact:pvc_used:ratio
+          expr: |
+            max by (namespace, persistentvolumeclaim) (kubelet_volume_stats_used_bytes)
+            / max by (namespace, persistentvolumeclaim) (kubelet_volume_stats_capacity_bytes)
+
+    - name: deploy-impact-alerts
+      interval: 1m
+      rules:
+        - alert: DeployImpactOOMBurst
+          expr: |
+            sum by (namespace, deployment) (
+                increase(kube_pod_container_status_restarts_total[15m])
+              * on (namespace, pod, container) group_left ()
+                max by (namespace, pod, container) (kube_pod_container_status_last_terminated_reason{reason="OOMKilled"})
+              * on (namespace, pod) group_left (deployment) deploy_impact:pod_deployment:info
+            ) >= 3
+          labels: { severity: warning, source: deploy-impact }
+          annotations:
+            summary: "{{ $labels.namespace }}/{{ $labels.deployment }}: {{ $value | printf \"%.0f\" }} OOMKilled restarts in 15m"
+        - alert: DeployImpactErrorSpike
+          expr: deploy_impact:deployment_error_ratio:5m > 0.05 and deploy_impact:deployment_requests:rate5m > 0.1
+          for: 10m
+          labels: { severity: warning, source: deploy-impact }
+          annotations:
+            summary: "{{ $labels.namespace }}/{{ $labels.deployment }}: 5xx ratio {{ $value | humanizePercentage }}"
+        - alert: DeployImpactThrottling
+          expr: max by (namespace, deployment) (deploy_impact:container_throttling:ratio5m) > 0.25
+          for: 15m
+          labels: { severity: warning, source: deploy-impact }
+          annotations:
+            summary: "{{ $labels.namespace }}/{{ $labels.deployment }}: CPU throttled {{ $value | humanizePercentage }}"
+        - alert: DeployImpactPVCFull
+          # PVCs are not owned by a Deployment: deployment="" and the flag is namespace-scoped.
+          expr: |
+            label_replace(
+              predict_linear(kubelet_volume_stats_used_bytes[6h], 7 * 86400) >= kubelet_volume_stats_capacity_bytes,
+              "deployment", "", "", "")
+          for: 30m
+          labels: { severity: warning, source: deploy-impact }
+          annotations:
+            summary: "{{ $labels.namespace }}/{{ $labels.persistentvolumeclaim }} predicted full within 7d"
+        - alert: DeployImpactCrashLoop
+          expr: |
+            max by (namespace, deployment) (
+                max by (namespace, pod, container) (kube_pod_container_status_waiting_reason{reason="CrashLoopBackOff"})
+              * on (namespace, pod) group_left (deployment) deploy_impact:pod_deployment:info
+            ) > 0
+          for: 5m
+          labels: { severity: warning, source: deploy-impact }
+          annotations:
+            summary: "{{ $labels.namespace }}/{{ $labels.deployment }} in CrashLoopBackOff"
