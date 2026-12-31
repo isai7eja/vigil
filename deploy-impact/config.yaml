@@ -18,17 +18,21 @@ data:
     # In-cluster (kind) overrides on top of tasks.yaml. Mounted from the deploy-impact-config ConfigMap.
     base: tasks.yaml
     git:
-      provider: github                                  # GitHub-compatible API
-      github_api: http://gitea-http.gitea.svc:3000/api/v1  # dev: local Gitea, no real GitHub
-      github_repo: demo/podinfo-src
+      provider: github
+      github_api: https://api.github.com
+      github_repo: isai7eja/vigil        # demo source lives on branch `demo-src`; GitOps on branch `gitops`
     publishers:
-      file: { dir: /reports }
+      file: { dir: /artifacts/_published }
+    artifacts:
+      root: /artifacts
   tasks.yaml: |
     # deploy-impact task specs. Loaded on startup, validated, hot-reloaded when the file changes.
     cluster: kind-deploy-impact
     narrator: template            # template | claude_code | api
     narrator_model: haiku
-    exclude_namespaces: [deploy-impact, monitoring, argocd, kube-system, local-path-storage, ingress-nginx, gitea]
+    defaults:
+      exclude_namespaces: [deploy-impact, monitoring, argocd, kube-system, local-path-storage, ingress-nginx, gitea, loadgen]
+      slack_channel: "#deploy-impact-dev"   # dev: rendered by the file publisher only, nothing is sent
 
     metrics:
       url: http://kps-kube-prometheus-stack-prometheus.monitoring.svc:9090
@@ -64,31 +68,39 @@ data:
 
     deploy_review:
       enabled: true
-      checkpoints: [15m, 1h, 24h, 7d]
+      checkpoints: [15m, 1h]               # Rev 3: short reviews; long-term work belongs to the continuous scan
       min_requests: 2000
+      last_stable_min_runtime: 1h
+      batch_after_superseded: 2
       warmup: 2m                   # ignore the first 2m after rollout completion (Phase 4 finding)
       compare: [old_vs_new_image, same_window_last_week]
       checks: [cpu_per_request, memory_per_request, latency_p95, error_rate, throttling, restarts_oom]
       final_checkpoint_extras: [right_sizing]
       publish: [stdout, file]
       overrides:
-        payments/checkout: { checkpoints: [15m, 1h, 6h, 24h, 7d], min_requests: 5000 }
+        payments/checkout: { checkpoints: [15m, 1h, 6h], min_requests: 5000 }
         demo/podinfo: { min_requests: 500 }   # dev demo app: ~7 rps, minute-scale windows under time_scale
 
-    periodic_reports:
-      - name: daily-namespace-health
+    scan:
+      interval: 5m
+      checks: [cpu_per_request, memory_per_request, latency_p95, error_rate, throttling, restarts_oom,
+               storage_fill_forecast]
+      anomaly: { baseline_days: 7, consecutive_scans: 3, min_baseline_samples: 3, z_threshold: 4 }
+
+    reports:
+      - name: daily-health
         schedule: "0 9 * * 1-5"
         scope: { namespaces: ["*"] }
         window: 24h
         checks: [utilization_vs_requests, growth_trend, storage_fill_forecast, restarts_oom,
                  deploy_verdicts_summary, top_waste]
-        publish: [file]
+        publish: [slack]
       - name: weekly-right-sizing
         schedule: "0 8 * * 1"
         scope: { namespaces: ["*"] }
         window: 7d
         checks: [right_sizing, cost_waste]
-        publish: [file]
+        publish: [slack, file]
         focus: "Prioritize the 10 largest savings."
 
     right_sizing:
@@ -114,6 +126,27 @@ data:
       slack: { enabled: false, webhook_url: "" }
       jira: { enabled: false, base_url: "", issue_key: "" }
       github_pr: { enabled: false }
+
+    investigations:
+      enabled: true
+      triggers: [deploy_regression, batch_regression, scan_anomaly, oom_burst, storage_forecast_lt_7d, alert]
+      cooldown_per_fingerprint: 2h
+      max_concurrent: 2
+      max_per_hour: 6
+      max_turns: 25
+      max_budget_usd_per_run: 1.00         # enforced by the SDK runner; passed to the CLI where supported
+      daily_budget_usd: 20.00
+      allow_adhoc_scripts: true
+      timeout: 10m
+
+    harness:
+      runner: claude_cli                   # claude_cli | agent_sdk
+      model: haiku                         # sonnet recommended in production
+      mcp_config: config/agent-mcp.json
+      system_prompt: config/prompts/investigator.md
+
+    artifacts:
+      root: artifacts
 
     dev:
       time_scale: 60               # local only: a 1h checkpoint runs after 1 min

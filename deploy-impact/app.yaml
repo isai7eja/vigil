@@ -1,3 +1,11 @@
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata: { name: deploy-impact-artifacts, namespace: deploy-impact }
+spec:
+  accessModes: [ReadWriteOnce]
+  storageClassName: standard
+  resources: { requests: { storage: 2Gi } }
+---
 apiVersion: apps/v1
 kind: Deployment
 metadata: { name: deploy-impact, namespace: deploy-impact, labels: { app: deploy-impact } }
@@ -17,7 +25,7 @@ spec:
               podAffinityTerm: { topologyKey: kubernetes.io/hostname, labelSelector: { matchLabels: { app: deploy-impact } } }
       containers:
         - name: api
-          image: deploy-impact:0.1.0-c14b301
+          image: deploy-impact:0.1.0-af9f376
           imagePullPolicy: Never
           args: [--config, /config/tasks.kind.yaml, serve, api]
           envFrom: [{ secretRef: { name: deploy-impact-db } }]
@@ -28,9 +36,9 @@ spec:
           readinessProbe: { httpGet: { path: /readyz, port: http }, periodSeconds: 10 }
           livenessProbe: { httpGet: { path: /healthz, port: http }, periodSeconds: 20, failureThreshold: 6 }
           resources: &res { requests: { cpu: 20m, memory: 96Mi }, limits: { memory: 256Mi } }
-          volumeMounts: &mounts [{ name: config, mountPath: /config }, { name: reports, mountPath: /reports }]
+          volumeMounts: &mounts [{ name: config, mountPath: /config }, { name: artifacts, mountPath: /artifacts }]
         - name: scheduler
-          image: deploy-impact:0.1.0-c14b301
+          image: deploy-impact:0.1.0-af9f376
           imagePullPolicy: Never
           args: [--config, /config/tasks.kind.yaml, serve, scheduler]
           envFrom: [{ secretRef: { name: deploy-impact-db } }]
@@ -38,7 +46,7 @@ spec:
           resources: *res
           volumeMounts: *mounts
         - name: worker
-          image: deploy-impact:0.1.0-c14b301
+          image: deploy-impact:0.1.0-af9f376
           imagePullPolicy: Never
           args: [--config, /config/tasks.kind.yaml, serve, worker]
           envFrom: [{ secretRef: { name: deploy-impact-db } }]
@@ -47,7 +55,9 @@ spec:
           volumeMounts: *mounts
       volumes:
         - { name: config, configMap: { name: deploy-impact-config } }
-        - { name: reports, emptyDir: {} }   # reports are also stored in Postgres (GET /jobs/{id})
+        # One RWO local-path PVC shared by both replicas: kind has one worker node, so both pods land there
+        # (decision 0014). Production uses an object store behind the same ArtifactStore interface.
+        - { name: artifacts, persistentVolumeClaim: { claimName: deploy-impact-artifacts } }
 ---
 apiVersion: apps/v1
 kind: Deployment
@@ -63,7 +73,7 @@ spec:
       priorityClassName: deploy-impact-high
       containers:
         - name: collector
-          image: deploy-impact:0.1.0-c14b301
+          image: deploy-impact:0.1.0-af9f376
           imagePullPolicy: Never
           args: [--config, /config/tasks.kind.yaml, serve, collector]
           envFrom: [{ secretRef: { name: deploy-impact-db } }]
